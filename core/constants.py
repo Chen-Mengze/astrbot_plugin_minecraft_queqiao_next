@@ -161,9 +161,28 @@ DEFAULT_QUIET_HOURS_ITEMS: list[str] = [
 # "HH:MM" 的匹配式由 models_config 解析时使用，这里只放默认与范围说明
 QUIET_HOURS_TIME_PATTERN = r"^([01]?\d|2[0-3]):([0-5]\d)$"
 
-# 平台名称映射的默认值：自带 aiocqhttp=QQ 示例，开箱即用。
+# ---- AstrBot 平台适配器标识 ----
+
+# 平台适配器名（event.get_platform_name() / PlatformMetadata.name），不是用户
+# 自定义的平台实例 ID。QQ 官方有两种接入方式，二者的收发限制一致
+PLATFORM_AIOCQHTTP = "aiocqhttp"
+PLATFORM_QQ_OFFICIAL = "qq_official"
+PLATFORM_QQ_OFFICIAL_WEBHOOK = "qq_official_webhook"
+QQ_OFFICIAL_PLATFORMS: frozenset[str] = frozenset(
+    {PLATFORM_QQ_OFFICIAL, PLATFORM_QQ_OFFICIAL_WEBHOOK}
+)
+
+# AstrBot 的 MessageType 取值（unified_msg_origin 的第二段）
+MESSAGE_TYPE_GROUP = "GroupMessage"
+MESSAGE_TYPE_FRIEND = "FriendMessage"
+
+# 平台名称映射的默认值：自带 aiocqhttp=QQ 与 QQ 官方示例，开箱即用。
 # 用户在配置里删空该列表项即关闭改写（保留原始平台名）
-DEFAULT_PLATFORM_NAMES: dict[str, str] = {"aiocqhttp": "QQ"}
+DEFAULT_PLATFORM_NAMES: dict[str, str] = {
+    PLATFORM_AIOCQHTTP: "QQ",
+    PLATFORM_QQ_OFFICIAL: "QQ官方",
+    PLATFORM_QQ_OFFICIAL_WEBHOOK: "QQ官方",
+}
 
 # 服务器显示名称（display_name）留空时，{display_name} 占位符的默认展示内容。
 # 对应配置项 display_name_default 的默认值；用户可改，显式清空则输出空串

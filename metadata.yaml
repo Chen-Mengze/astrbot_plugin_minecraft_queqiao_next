@@ -1,7 +1,7 @@
 name: astrbot_plugin_minecraft_queqiao_next
 display_name: Minecraft 鹊桥互通
 desc: 通过鹊桥模组连接 Minecraft 服务器，实现消息互通、图片互通与服务器管理
-version: v0.9.2
+version: v0.10.0
 author: Chen-Mengze
 repo: https://github.com/Chen-Mengze/astrbot_plugin_minecraft_queqiao_next
 tags:
@@ -12,9 +12,11 @@ tags:
   - 图片互通
   - 群服互通
   - 跨平台
-platform:
+support_platforms:
   - aiocqhttp
-  - wechatpadpro
+  - qq_official
+  - qq_official_webhook
   - telegram
   - discord
-astrbot_version: ">=4.10.4"
+  - weixin_oc
+astrbot_version: ">=4.30.0"

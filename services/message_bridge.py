@@ -300,10 +300,13 @@ def _session_key(umo: str) -> str:
 class MessageBridge:
     """负责 MC 事件到外部会话的格式化与发送。"""
 
-    def __init__(self, context, translator=None) -> None:
+    def __init__(self, context, translator=None, session_sender=None) -> None:
         self.context = context
         # 本地翻译器（插件侧把鹊桥英文/翻译键转中文），None 表示未启用
         self._translator = translator
+        # 统一发送器（QQ 官方纯文本标记 / 场景补登记 / 错误码翻译）；
+        # None 时退回本模块的直发实现，供离线测试单独构造
+        self.session_sender = session_sender
         self._configs: dict[str, ServerConfig] = {}
         # 归一化会话键（适配器:消息类型:群号）-> [(server_name, config)]，
         # 用于外部消息反查目标服务器
@@ -500,20 +503,34 @@ class MessageBridge:
 
         sent_count = 0
         for umo in targets:
-            if await self._send(umo, content, images):
+            if await self._send(umo, content, images, scope=server_name):
                 sent_count += 1
         if sent_count:
             logger.info(
-                f"[{PLUGIN_NAME}][{server_name}] 游戏消息 → QQ: {content} "
+                f"[{PLUGIN_NAME}][{server_name}] 游戏消息 → 外部会话: {content} "
                 f"(已发送 {sent_count}/{len(targets)} 个会话)"
             )
         return sent_count > 0
 
-    async def _send(self, umo: str, content: str, images: list | None = None) -> bool:
+    async def _send(
+        self,
+        umo: str,
+        content: str,
+        images: list | None = None,
+        scope: str = "",
+    ) -> bool:
         """向指定会话发送消息（文本 + 可选图片组件）。"""
+        if self.session_sender is not None:
+            return await self.session_sender.send(
+                umo, content, images, scope=scope
+            )
+
+        # 无发送器时的兜底（离线测试或独立复用）：保持最小实现
         try:
             from astrbot.api.event import MessageChain
             from astrbot.api.message_components import Plain
+
+            from ..core.platform_compat import force_plain_text
 
             components = []
             if content:
@@ -523,6 +540,7 @@ class MessageBridge:
             if not components:
                 return False
             chain = MessageChain(chain=components)
+            force_plain_text(chain)
             await self.context.send_message(umo, chain)
             return True
         except Exception as exc:

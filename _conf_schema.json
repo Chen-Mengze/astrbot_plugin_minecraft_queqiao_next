@@ -22,7 +22,7 @@
           "target_sessions": {
             "type": "list",
             "description": "目标会话",
-            "hint": "MC服务器消息互通的目标会话UMO列表。可通过 AstrBot 自带 /sid 指令获取，格式如 aiocqhttp:GroupMessage:123456789。用于MC消息转发到外部、外部消息转发到MC以及区分指令所属服务器",
+            "hint": "MC服务器消息互通的目标会话UMO列表。可在目标会话发送 mc sid 获取当前会话的 UMO，格式如 aiocqhttp:GroupMessage:123456789。QQ 官方机器人使用 openid 作为群号/用户号（如 qq_official:GroupMessage:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX），不能填 QQ 号或普通群号",
             "default": []
           },
           "server": {
@@ -243,9 +243,11 @@
               "platform_names": {
                 "type": "list",
                 "description": "平台名称映射",
-                "hint": "把 {platform} 的原始平台名替换为自定义展示名，例如 aiocqhttp=QQ、telegram=电报。每项格式：原始平台名=显示名。默认自带示例 aiocqhttp=QQ（开箱即用）；未命中的平台保持原名，删空则不改写",
+                "hint": "把 {platform} 的原始平台名替换为自定义展示名，例如 aiocqhttp=QQ、qq_official=QQ官方、telegram=电报。每项格式：原始平台名=显示名。默认自带 aiocqhttp=QQ 与 qq_official/qq_official_webhook=QQ官方；未命中的平台保持原名，删空则不改写",
                 "default": [
-                  "aiocqhttp=QQ"
+                  "aiocqhttp=QQ",
+                  "qq_official=QQ官方",
+                  "qq_official_webhook=QQ官方"
                 ]
               },
               "broadcast_color": {

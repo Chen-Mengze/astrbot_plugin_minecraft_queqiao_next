@@ -272,6 +272,7 @@ class CommandHandler:
             "mc bind <游戏ID> — 绑定你的游戏ID",
             "mc unbind — 解除绑定",
             "mc servers — 查看服务器与连接状态",
+            "mc sid — 查看当前会话 UMO（用于填写目标会话）",
             "",
             "多台服务器时在指令前加数字编号选择目标（mc servers 可查看编号）；仅一台时可直接省略",
             "地址形式可直连任意服务器查询（不经鹊桥，SLP 协议）：如 mc status 127.0.0.1:25565、mc list play.example.com",

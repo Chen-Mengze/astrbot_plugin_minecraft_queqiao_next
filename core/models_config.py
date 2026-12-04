@@ -246,7 +246,8 @@ class ServerConfig:
     auto_forward_prefix: str = ""
     broadcast_format: str = DEFAULT_BROADCAST_FORMAT
     # 平台名称映射：{platform} 占位符按此把原始平台名替换为自定义展示名。
-    # 默认自带 aiocqhttp=QQ 示例（开箱即用）；配置里删空该项则不改写
+    # 默认自带 aiocqhttp=QQ、qq_official/qq_official_webhook=QQ官方；
+    # 配置里删空该项则不改写
     platform_names: dict[str, str] = field(
         default_factory=lambda: dict(DEFAULT_PLATFORM_NAMES)
     )
@@ -567,7 +568,7 @@ class ServerConfig:
             )
             or DEFAULT_BROADCAST_FORMAT,
             platform_names=(
-                # 配置里没有该键（旧配置/未动过）→ 默认自带 aiocqhttp=QQ 示例；
+                # 配置里没有该键（旧配置/未动过）→ 默认自带 QQ 与 QQ 官方映射；
                 # 显式给了（包括删空的空列表）→ 按解析结果，删空即不改写
                 _to_platform_map(message["platform_names"])
                 if "platform_names" in message

@@ -32,6 +32,7 @@ from .core.constants import (
 )
 from .core.models import QueQiaoEvent
 from .core.models_config import ServerConfig, _to_bool, _to_int, _to_str
+from .core.platform_compat import display_sender, session_summary
 from .core.server_manager import ServerManager
 from .handlers.commands import CommandHandler, parse_direct_address
 from .services.binding import BindingService
@@ -50,6 +51,7 @@ from .services.metrics import MetricsCollector
 from .services.monitor import MonitorCollector
 from .services.panel_prefs import PanelPrefsStore
 from .services.renderer import InfoRenderer
+from .services.session_sender import SessionSender
 from .services.slp_ping import parse_host_port
 from .services.terminal_log import TerminalLogStore
 from .services.translator import Translator
@@ -102,7 +104,7 @@ def _migrate_legacy_data_dir(
     PLUGIN_NAME,
     "Chen-Mengze",
     "通过鹊桥模组连接 Minecraft 服务器，实现群服消息互通与服务器管理",
-    "v0.9.2",
+    "v0.10.0",
     "https://github.com/Chen-Mengze/astrbot_plugin_minecraft_queqiao_next",
 )
 class MinecraftQueQiaoPlugin(Star):
@@ -120,7 +122,12 @@ class MinecraftQueQiaoPlugin(Star):
         self.server_manager = ServerManager()
         self.binding_service = BindingService(data_dir)
         self.translator = Translator()
-        self.message_bridge = MessageBridge(context, self.translator)
+        # 外部会话发送统一走 SessionSender：QQ 官方主动消息的纯文本标记、
+        # 群场景补登记与业务错误码翻译都收敛在那里
+        self.session_sender = SessionSender(context)
+        self.message_bridge = MessageBridge(
+            context, self.translator, self.session_sender
+        )
         self.renderer = InfoRenderer()
         self.image_bed = ImageBedUploaderGroup()
         self.metrics = MetricsCollector()
@@ -227,6 +234,14 @@ class MinecraftQueQiaoPlugin(Star):
             logger.warning(f"[{PLUGIN_NAME}] 没有可用的服务器配置")
             return
 
+        # QQ 官方适配器的群场景缓存只在收到消息时写入，重启后为空会导致
+        # MC → QQ 的主动推送被适配器静默跳过；启动前统一补登记
+        self.session_sender.prime_targets(
+            umo
+            for config in self._configs.values()
+            for umo in config.target_sessions
+        )
+
         await self.server_manager.start_all()
         # 性能监控（TPS/延迟）采集任务：仅对启用了监控的服务器启动
         self.monitor.start(self._configs)
@@ -237,6 +252,7 @@ class MinecraftQueQiaoPlugin(Star):
     async def _stop_runtime(self) -> None:
         """停止所有运行时连接与监听（不触碰 self.config）。"""
         self.connect_watch.close()
+        self.session_sender.reset()
         await self.image_bed.stop_builtin()
         await self.server_manager.stop_all()
         await self.monitor.stop()
@@ -557,32 +573,20 @@ class MinecraftQueQiaoPlugin(Star):
     async def _send_text_to_sessions(self, config: ServerConfig, text: str) -> int:
         """向该服务器的全部目标会话发送一条纯文本，返回成功会话数。
 
-        单会话失败只记警告并继续，不影响其余会话与连接本身。
+        单会话失败只记警告并继续，不影响其余会话与连接本身。QQ 官方的纯文本
+        标记、场景补登记与错误码翻译由 SessionSender 统一处理。
         """
         if not text or not config.target_sessions:
             return 0
-        try:
-            from astrbot.api.event import MessageChain
-            from astrbot.api.message_components import Plain
 
-            chain = MessageChain(chain=[Plain(text=text)])
-        except Exception:
-            logger.warning(
-                f"[{PLUGIN_NAME}][{config.server_name}] 构建通知消息失败",
-                exc_info=True,
-            )
-            return 0
-
+        # 单元测试/独立调用可能只提供 context 而未构造发送器，就地补一个
+        sender = getattr(self, "session_sender", None) or SessionSender(
+            self.context
+        )
         sent = 0
         for umo in config.target_sessions:
-            try:
-                await self.context.send_message(umo, chain)
+            if await sender.send(umo, text, scope=config.server_name):
                 sent += 1
-            except Exception:
-                logger.warning(
-                    f"[{PLUGIN_NAME}][{config.server_name}] 向 {umo} 发送通知失败",
-                    exc_info=True,
-                )
         return sent
 
     # ---- 事件回调构造 ----
@@ -917,6 +921,24 @@ class MinecraftQueQiaoPlugin(Star):
         """查看服务器列表与连接状态"""
         yield event.plain_result(await self.command_handler.handle_servers(event))
 
+    @mc_group.command("sid")
+    async def cmd_sid(self, event: AstrMessageEvent):
+        """查看当前会话的 UMO 与平台信息（用于填写目标会话）"""
+        umo = event.unified_msg_origin
+        lines = [
+            session_summary(
+                umo=umo,
+                platform=event.get_platform_name() or "",
+                group_id=event.get_group_id(),
+                sender_id=event.get_sender_id(),
+                sender_name=event.get_sender_name(),
+            )
+        ]
+        remaining = self.session_sender.blocked_remaining(umo)
+        if remaining > 0:
+            lines.append(f"⚠️ 该会话当前处于发送冷却，剩余 {remaining:.0f} 秒")
+        yield event.plain_result("\n".join(lines))
+
     # ---- 消息监听：外部 → MC 转发与自定义指令 ----
 
     @filter.event_message_type(filter.EventMessageType.ALL)
@@ -1045,8 +1067,13 @@ class MinecraftQueQiaoPlugin(Star):
             return False
 
         relayed = False
-        sender = event.get_sender_name() or event.get_sender_id()
-        platform = event.get_platform_name() or "未知"
+        platform = event.get_platform_name() or ""
+        # QQ 官方发送者 ID 是 openid；昵称为空时缩短展示，避免长串 openid
+        # 直接刷进游戏聊天
+        sender = display_sender(
+            platform, event.get_sender_name(), event.get_sender_id()
+        )
+        platform_label = platform or "未知"
 
         for server_name, config in targets:
             if not self.message_bridge.should_relay(config, text):
@@ -1113,7 +1140,7 @@ class MinecraftQueQiaoPlugin(Star):
             formatted = config.broadcast_format.format(
                 # {platform} 先经平台名称映射（platform_names，如 aiocqhttp→QQ）；
                 # 未配置或未命中时原样保留
-                platform=config.platform_display_name(platform),
+                platform=config.platform_display_name(platform_label),
                 sender=sender,
                 message=message,
                 # {display_name} 取显示名称（留空用默认值，默认 MC）；{server_name} 始终为原始 ID
@@ -1124,7 +1151,7 @@ class MinecraftQueQiaoPlugin(Star):
             if not sent:
                 logger.warning(
                     f"[{PLUGIN_NAME}][{server_name}] 群消息转发到游戏失败: "
-                    f"[{config.platform_display_name(platform)}]{sender}: {message[:60]}"
+                    f"[{config.platform_display_name(platform_label)}]{sender}: {message[:60]}"
                 )
                 continue
             # 记录以防止该消息从游戏回传时形成回声。
@@ -1137,11 +1164,11 @@ class MinecraftQueQiaoPlugin(Star):
             self.terminal_logs.append(
                 server_name,
                 "qq_chat",
-                f"[{config.platform_display_name(platform)}]{sender}: {message}",
+                f"[{config.platform_display_name(platform_label)}]{sender}: {message}",
             )
             logger.info(
                 f"[{PLUGIN_NAME}][{server_name}] 群消息 → 游戏: "
-                f"[{config.platform_display_name(platform)}]{sender}: {message}"
+                f"[{config.platform_display_name(platform_label)}]{sender}: {message}"
             )
             if image_codes:
                 self.metrics.record_image_relayed(len(image_codes))

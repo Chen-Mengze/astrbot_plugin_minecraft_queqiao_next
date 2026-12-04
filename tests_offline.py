@@ -22,7 +22,13 @@ sys.modules["astrbot"]=astrbot; sys.modules["astrbot.api"]=api
 ev = types.ModuleType("astrbot.api.event")
 class AstrMessageEvent: pass
 class MessageChain:
-    def __init__(self, chain=None): self.chain = chain or []
+    def __init__(self, chain=None):
+        self.chain = chain or []
+        # AstrBot 4.30 起支持强制纯文本（QQ 官方主动消息默认 Markdown）
+        self.use_markdown_ = None
+    def use_markdown(self, use=True):
+        self.use_markdown_ = use
+        return self
 ev.AstrMessageEvent = AstrMessageEvent
 ev.MessageChain = MessageChain
 class _Grp:
@@ -919,9 +925,12 @@ assert _S6.from_dict({"message": {"platform_names": "aiocqhttp=QQ,telegram=电�
 assert _S6.from_dict({"message": {"platform_names": {"aiocqhttp": "QQ", "x": ""}}})\
     .platform_names == {"aiocqhttp": "QQ"}
 assert _S6.from_dict({"message": {"platform_names": 123}}).platform_names == {}
-# 默认自带 aiocqhttp=QQ 示例（开箱即用）；显式删空列表 = 不改写
-assert _S6.from_dict({}).platform_names == {"aiocqhttp": "QQ"}, \
-    "默认必须自带 aiocqhttp=QQ 示例"
+# 默认自带 QQ 与 QQ 官方映射（开箱即用）；显式删空列表 = 不改写
+assert _S6.from_dict({}).platform_names == {
+    "aiocqhttp": "QQ",
+    "qq_official": "QQ官方",
+    "qq_official_webhook": "QQ官方",
+}, "默认必须自带 QQ / QQ 官方映射"
 assert _S6.from_dict({"message": {"platform_names": []}}).platform_names == {}, \
     "显式删空列表必须关闭改写"
 
@@ -956,8 +965,11 @@ assert "platform_names" in _mitems6, "message 分组缺少 platform_names"
 _mk6 = list(_mitems6.keys())
 assert _mk6.index("platform_names") == _mk6.index("broadcast_format") + 1, \
     f"platform_names 必须紧跟 broadcast_format，实际顺序: {_mk6}"
-assert _mitems6["platform_names"]["default"] == ["aiocqhttp=QQ"], \
-    "schema 默认必须自带 aiocqhttp=QQ 示例"
+assert _mitems6["platform_names"]["default"] == [
+    "aiocqhttp=QQ",
+    "qq_official=QQ官方",
+    "qq_official_webhook=QQ官方",
+], "schema 默认必须自带 QQ / QQ 官方映射"
 assert "{platform}" in _mitems6["platform_names"]["hint"], \
     "platform_names 的 hint 必须说明作用于 {platform}"
 assert "=" in _mitems6["platform_names"]["hint"], "hint 必须说明 原始平台名=显示名 格式"
@@ -7562,3 +7574,130 @@ _i_serial61.rcon = _Rcon61()
 _asyncio61.run(_concurrent61(_i_serial61))
 assert _i_serial61.client.max_active == 1, "RCON 指令必须串行执行"
 print("OK  串扰文本不解析成玩家 / TPS 颜色码与截断解析 / Forge 短输出候选 / RCON 实现回归守卫 / 只读查询串扰自愈 / 指令串行")
+
+print("\n=== 62. AstrBot 4.30 / QQ 官方适配兼容层 ===")
+import asyncio as _asyncio62
+from astrbot_plugin_minecraft_queqiao_next.core.platform_compat import (
+    classify_send_error as _cls62,
+    display_sender as _disp62,
+    force_plain_text as _plain62,
+    group_session_key as _gsk62,
+    guess_scene as _scene62,
+    is_qq_official as _isqq62,
+    looks_like_openid as _openid62,
+    parse_umo as _umo62,
+    seed_scene as _seed62,
+    session_summary as _summary62,
+)
+from astrbot_plugin_minecraft_queqiao_next.services.session_sender import (
+    SessionSender as _Sender62,
+)
+from astrbot_plugin_minecraft_queqiao_next.services.message_bridge import (
+    MessageBridge as _Bridge62,
+)
+
+# (a) 平台判定与 UMO 解析：两种 QQ 官方接入方式都识别，OneBot 不受影响
+assert _isqq62("qq_official") and _isqq62("QQ_OFFICIAL_WEBHOOK")
+assert not _isqq62("aiocqhttp") and not _isqq62("") and not _isqq62(None)
+assert _umo62("qq:GroupMessage:ABC") == ("qq", "GroupMessage", "ABC")
+assert _umo62("bad") is None and _umo62("") is None
+assert _gsk62("senderprefix_GROUPOPENID") == "GROUPOPENID"
+
+# (b) 场景推断：openid 群 / 纯数字频道 / 私聊，与适配器查询键一致
+_open62 = "A" * 32
+assert _scene62("GroupMessage", _open62) == "group"
+assert _scene62("GroupMessage", "123456789") == "channel"
+assert _scene62("FriendMessage", _open62) == "friend"
+assert _scene62("OtherMessage", _open62) is None
+
+# (c) 发送者显示：昵称优先；QQ 官方昵称为空时缩短 openid；OneBot 保持旧行为
+assert _openid62(_open62) and not _openid62("群友A")
+assert _disp62("qq_official", "", _open62) == "用户" + _open62[:6]
+assert _disp62("qq_official", "群友A", _open62) == "群友A"
+assert _disp62("aiocqhttp", "", "123456") == "123456"
+assert _disp62("qq_official", "", "") == "未知"
+
+# (d) 纯文本标记：有 use_markdown 就置 False，没有方法时静默跳过
+class _Chain62:
+    def __init__(self): self.flag = None
+    def use_markdown(self, use=True): self.flag = use; return self
+_c62 = _Chain62()
+_plain62(_c62)
+assert _c62.flag is False
+_plain62(object())  # 不应抛异常
+
+# (e) 错误码翻译：无主动权限 / 频控 / 未知错误，冷却时长可驱动静默
+class _Exc62(Exception):
+    def __init__(self, code): self.code = code; super().__init__("boom")
+_i62a = _cls62(_Exc62("40034105"), "qq_official")
+assert _i62a.code == "40034105" and _i62a.cooldown == 600, _i62a
+assert "主动" in _i62a.describe()
+_i62b = _cls62(RuntimeError("发送失败 40034100 超频控"), "qq_official")
+assert _i62b.code == "40034100" and _i62b.cooldown == 60, _i62b
+assert _cls62(RuntimeError("boom"), "qq_official").code == ""
+assert _cls62(RuntimeError("boom"), "aiocqhttp").cooldown == 0
+
+# (f) 场景补登记：群写 group、纯数字写 channel、非 QQ 官方不写
+class _Adapter62:
+    def __init__(self, name):
+        self.name = name
+        self.scenes = {}
+    def meta(self): return types.SimpleNamespace(name=self.name)
+    def remember_session_scene(self, key, scene): self.scenes[key] = scene
+_ad62 = _Adapter62("qq_official")
+assert _seed62(_ad62, "qq:GroupMessage:" + _open62) is True
+assert _ad62.scenes[_open62] == "group"
+assert _seed62(_ad62, "qq:GroupMessage:123456") is True
+assert _ad62.scenes["123456"] == "channel"
+assert _seed62(_Adapter62("aiocqhttp"), "qq:GroupMessage:" + _open62) is False
+
+# (g) SessionSender：发送前补场景、强制纯文本、失败按错误码冷却且不重发
+class _Ctx62:
+    def __init__(self, adapter):
+        self.adapter = adapter
+        self.sent = []
+        self.fail = None
+    def get_platform_inst(self, platform_id):
+        return self.adapter if platform_id == "qq" else None
+    async def send_message(self, umo, chain):
+        if self.fail is not None:
+            raise self.fail
+        self.sent.append((umo, chain))
+        return True
+
+_ctx62 = _Ctx62(_Adapter62("qq_official"))
+_sender62 = _Sender62(_ctx62)
+_umo62v = "qq:GroupMessage:" + _open62
+assert _asyncio62.run(_sender62.send(_umo62v, "hello", scope="S")) is True
+assert _ctx62.sent and _ctx62.sent[0][1].use_markdown_ is False, "必须强制纯文本"
+assert _ctx62.adapter.scenes[_open62] == "group", "发送前必须补场景"
+assert _asyncio62.run(_sender62.send(_umo62v, "")) is False, "空消息不发送"
+
+_ctx62b = _Ctx62(_Adapter62("qq_official"))
+_sender62b = _Sender62(_ctx62b)
+_ctx62b.fail = _Exc62("40034100")
+assert _asyncio62.run(_sender62b.send(_umo62v, "hello")) is False
+assert _sender62b.blocked_remaining(_umo62v) > 0, "频控应冷却该会话"
+_ctx62b.fail = None
+_before62 = len(_ctx62b.sent)
+assert _asyncio62.run(_sender62b.send(_umo62v, "again")) is False
+assert len(_ctx62b.sent) == _before62, "冷却期内不得继续撞击平台"
+_sender62b.reset()
+assert _sender62b.blocked_remaining(_umo62v) == 0
+assert _asyncio62.run(_sender62b.send(_umo62v, "after reset")) is True
+
+# (h) 目标会话预置与 MessageBridge 接入
+_ctx62c = _Ctx62(_Adapter62("qq_official"))
+_sender62c = _Sender62(_ctx62c)
+assert _sender62c.prime_targets([_umo62v, "telegram:GroupMessage:1"]) == 1
+_bridge62 = _Bridge62(_ctx62c, None, _sender62c)
+assert _asyncio62.run(_bridge62._send(_umo62v, "bridge", scope="S")) is True, \
+    "MessageBridge 必须走统一发送器"
+
+# (i) 会话诊断文本：包含 UMO / openid 提示 / 平台信息
+_sum62 = _summary62(_umo62v, "qq_official", group_id=_open62,
+                    sender_id="B" * 32, sender_name="")
+assert _umo62v in _sum62
+assert "主动消息" in _sum62 and "用户BBBBBB" in _sum62, _sum62
+
+print("OK  平台判定/UMO/场景推断/发送者兜底/纯文本标记/错误码冷却/场景补登记/统一发送/诊断文本")

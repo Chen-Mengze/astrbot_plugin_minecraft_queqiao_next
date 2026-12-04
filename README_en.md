@@ -1,7 +1,7 @@
 <div align="center">
 <h1>Minecraft Queqiao</h1>
 <p><strong>Connect Minecraft servers to AstrBot via the QueQiao mod for message and image bridging and server management</strong></p>
-<p><img alt="version" src="https://img.shields.io/badge/version-v0.9.2-blue"></p>
+<p><img alt="version" src="https://img.shields.io/badge/version-v0.10.0-blue"></p>
 <p><sub>Minecraft &nbsp;&nbsp; QueQiao &nbsp;&nbsp; Message Bridge &nbsp;&nbsp; Image Bridge &nbsp;&nbsp; Group Bridge</sub></p>
 <p><a href="README.md">中文</a> &nbsp;/&nbsp; <strong>English</strong></p>
 </div>
@@ -19,6 +19,7 @@ Connects Minecraft servers to AstrBot through the [QueQiao](https://github.com/1
 - **Image-bed panel**: a dedicated “🖼️ 图床” tab at the right end of the dashboard's server-tab bar to manage image transfer directly — the master switch, upload timeout, full add/edit/delete and reordering of image bed entries, the built-in HTTP service runtime state, and a one-click test upload that runs the whole chain with built-in probe images and colour-codes the result (green / yellow / red) by ChatImage compatibility
 - **Manage servers from the panel**: create servers, enable / disable, edit connection settings and target sessions, or delete entries right from the dashboard; disabled servers stay visible as grey cards and can be enabled with one click — saving backs up the config and hot-reloads automatically
 - **Multiple servers**: connect several servers, each with independent forwarding settings
+- **Multiple platforms**: OneBot (personal QQ), QQ Official Bot (WebSocket / Webhook), Telegram, Discord and other AstrBot adapters can all act as external sessions; QQ Official Bot support covers plain-text proactive messages, group-scene priming and business error codes
 - **Flexible transport**: forward mode (plugin dials QueQiao) or reverse mode (QueQiao dials plugin, ideal for rented servers)
 
 ## Commands
@@ -34,6 +35,7 @@ Connects Minecraft servers to AstrBot through the [QueQiao](https://github.com/1
 | `/mc bind <game_id>` | Everyone | Bind your game ID |
 | `/mc unbind` | Everyone | Remove the binding |
 | `/mc servers` | Everyone | List configured servers and connection state |
+| `/mc sid` | Everyone | Show this session's UMO, platform, group ID and sender (for filling in target sessions) |
 
 When several servers are configured, prefix the command with a number to pick the target (e.g. `mc cmd 1 time set day` targets the first server); with one server it can be omitted. Run `mc servers` to see each server's number.
 
@@ -129,16 +131,58 @@ The “⚙ 设置” button at the top right (next to the auto-refresh toggle) o
 | `forward_achievement_to_astrbot` | bool | `false` | Forward achievement messages (unsupported on Vanilla/Velocity) |
 | `auto_forward_prefix` | string | empty | Group messages starting with it are relayed into the game; empty relays all |
 | `broadcast_format` | string | `[{platform}]{sender}: {message}` | Format used when relaying into the game; supports `{platform}` `{sender}` `{message}` `{display_name}` `{server_name}` |
-| `platform_names` | list | `["aiocqhttp=QQ"]` | Platform name mapping: `raw=display`, e.g. `aiocqhttp=QQ` |
+| `platform_names` | list | `["aiocqhttp=QQ", "qq_official=QQ官方", "qq_official_webhook=QQ官方"]` | Platform name mapping: `raw=display`, e.g. `aiocqhttp=QQ` |
 | `broadcast_color` | string | `white` | Message color; MC color name or `#RRGGBB` |
 | `mark_option` | string | `none` | Acknowledgement after a successful relay: `text` replies ✅ / `none` silent |
 | `forward_image_to_mc` | bool | `false` | Relay group images into the game (requires ChatImage on the client to render; otherwise the CICode text is shown) |
 | `chatimage_name` | string | `图片` | In-game display name for the image |
 | `forward_image_from_mc` | bool | `false` | In-game images (CICode / links) downloaded and sent back as images |
 
-> Get a session's UMO with **AstrBot's built-in `/sid` command**: send `/sid` in the target group/DM, and the `UMO` field in the reply is the value to fill in (e.g. `aiocqhttp:GroupMessage:123456789`). A group UMO may also look like `aiocqhttp:GroupMessage:123456789_987654321` (the first part is the QQ number of the member who ran `/sid`); matching uses the adapter, message type and group number, so messages from other members of the same group are relayed too. This list drives three things at once: which sessions receive MC messages, which sessions' messages are relayed into MC, and which server the `mc` commands issued in that session belong to.
+> Get a session's UMO with the plugin's **`/mc sid`** command (AstrBot's built-in `/sid` also works): send it in the target group/DM, and the `UMO` field in the reply is the value to fill in (e.g. `aiocqhttp:GroupMessage:123456789`). A group UMO may also look like `aiocqhttp:GroupMessage:123456789_987654321` (the first part is the QQ number of the member who ran the command); matching uses the adapter, message type and group number, so messages from other members of the same group are relayed too. This list drives three things at once: which sessions receive MC messages, which sessions' messages are relayed into MC, and which server the `mc` commands issued in that session belong to.
+>
+> QQ Official Bot group/user IDs are **openids** (32 hex characters), not QQ numbers or plain group numbers; obtain them with `/mc sid` (see “QQ Official Bot” below).
 
 </details>
+
+
+### QQ Official Bot
+
+The plugin supports AstrBot's QQ Official Bot adapters (`qq_official` and `qq_official_webhook`), so game messages can be pushed straight into an official bot group. Prerequisites:
+
+- AstrBot **>= 4.30.0** running on **Python >= 3.12** (enforced by AstrBot 4.30)
+- A bot created on the [QQ Open Platform](https://q.qq.com), added in AstrBot's “Bots” page as `qq_official` (WebSocket, recommended) or `qq_official_webhook` with AppID / Secret; the official API also requires a server IP whitelist
+
+**Group settings (group owner only)** — in mobile QQ → group settings → bot settings:
+
+1. Set “messages the bot can access” to **all group messages** (otherwise the bot only sees messages that @mention it)
+2. Enable “**allow the bot to speak proactively in the group**” (otherwise MC → QQ proactive pushes are rejected)
+
+**Target sessions**: @mention the bot in the group and send `mc sid`; copy the `UMO` (e.g. `qq_official:GroupMessage:<group_openid>`) into the server's target sessions. The first segment is the platform instance ID you chose in AstrBot, not necessarily `qq_official` — always trust `/mc sid`.
+
+**Capabilities and limits** (subject to the current QQ Open Platform rules):
+
+| Item | Notes |
+|------|-------|
+| Passive replies | Valid for **60 minutes** after a message; at most **5** replies per group message, **4** per DM |
+| Proactive messages | About **20/minute and 1000/day** per group; exceeding it returns `40034100`, and the plugin pauses pushes to that group until the quota recovers |
+| Format | Game chat is sent as **plain text** (Markdown is explicitly disabled so brackets such as `[MC]` are not swallowed by rendering) |
+| Images | Group and DM images are supported; the plugin hands them to AstrBot for upload. A QQ group message supports one image, so extra images are split into additional messages and consume proactive quota |
+| Identity | Senders are **openids**, not QQ numbers; when no nickname is available the game shows `用户<first 6 chars>`. Bindings are keyed by openid too |
+| Quoted replies | The QQ Official adapter does not expose the quoted message text, so the plugin cannot recover the player name: replies are still relayed into the game, but without prepending `@player` |
+| Channels | Both groups and guild channels use `GroupMessage`; channel IDs are numeric. `/mc sid` returns the correct UMO. Proactive channel pushes depend on the last received message ID, so after a restart a message must occur in that sub-channel first; image support is also weaker than groups, so groups are recommended |
+
+**Common error codes**:
+
+| Code | Meaning | Action |
+|------|---------|--------|
+| `40034100` | Proactive message rate limit | Lower the push rate or wait for quota; the plugin cools down that session automatically |
+| `40034105` | No proactive-message permission | Ask the group owner to enable “allow the bot to speak proactively” and confirm platform review |
+| `40034128` | Passive reply window / count exceeded | Ask a member to @mention the bot again |
+| `40034101` / `40054003` | Bot not in the group | Add the bot to the group first |
+| `40054002` | Bot muted | Wait for the mute to expire or contact a group admin |
+| `40054010` | URLs are not allowed | Disable image forwarding, or use an image bed / built-in HTTP transfer |
+
+> On startup and hot reload the plugin primes the QQ Official adapter's session scene for every target session, so the first proactive push after a restart is not silently skipped. A log line containing `QQ 官方目标会话场景预置` confirms it worked.
 
 ### Server-connection notification
 
@@ -396,6 +440,8 @@ subscribe_event:             # enable the events you need
 
 ### Compatibility
 
+- **AstrBot >= 4.30.0** (AstrBot 4.30 requires **Python >= 3.12**)
+
 | Capability | Minimum QueQiao version |
 |------------|-------------------------|
 | API V2 (broadcast / private message / title / action bar / RCON) | v0.2.11 |
@@ -403,10 +449,19 @@ subscribe_event:             # enable the events you need
 | Translate model for death and achievement text | v0.4.1 |
 | Server status via `mc status` | v0.5.0 |
 
+### Compatibility checklist (after upgrading)
+
+1. **Load check**: AstrBot >= 4.30.0, Python >= 3.12; the plugin card shows enabled and the log has no `PluginVersionUnsupportedError`
+2. **Existing adapters unaffected**: run one round of game → group and group → game forwarding on an OneBot group; `mc status` / `mc list` still work
+3. **QQ Official target session**: @mention the official bot in the group and send `mc sid`; put the UMO into target sessions; startup log shows `QQ 官方目标会话场景预置：N/N 成功`
+4. **Proactive push after restart**: restart AstrBot, do not speak in the group first, then trigger one game chat and confirm it arrives; if the log reports scene-priming failure, re-check the UMO's platform instance ID
+5. **Commands and permissions**: `@bot mc status` works in the group; `mc say` / `mc cmd` remain admin-only; DMs work directly
+6. **Readable errors**: when proactive quota is exceeded, the log shows `40034100` with guidance and the plugin cools down that session instead of spamming
+
 ### Dependencies
 
-- Python 3.10+
-- AstrBot >= 4.10.4
+- Python 3.12+
+- AstrBot >= 4.30.0
 - `websockets` (required to connect to QueQiao)
 - `aio-mc-rcon` (only needed for the direct RCON fallback)
 
@@ -417,6 +472,10 @@ subscribe_event:             # enable the events you need
 **Q: The plugin keeps reconnecting. Should I change the address to `0.0.0.0`?** `0.0.0.0` is a listen address, set on QueQiao's `websocket_server.host`. Under Docker with separate network stacks it needs changing; for a same-machine install no change is normally needed. See "Networking and addresses".
 
 **Q: `mc cmd` returns nothing?** `mc cmd` depends on RCON: set `rcon.enable: true` with a password in QueQiao's `config.yml`, or enable the plugin's "direct RCON fallback".
+
+**Q: A QQ Official Bot group receives no game messages and the log shows no error?** Confirm the group owner enabled “allow the bot to speak proactively” and “all group messages”. At startup the plugin primes the session scene; if the log reports `场景预置 0/N 成功`, the UMO's platform instance ID is usually wrong or that platform instance is disabled — send `mc sid` in the group to obtain it again. `40034100` / `40034105` mean rate limiting / no proactive permission respectively.
+
+**Q: `mc` commands do nothing in a QQ Official Bot group?** Official bots only handle messages that @mention them in groups (after “all group messages” is enabled they receive normal messages, but commands should still @mention the bot). Use `@bot mc status`; DMs work directly.
 
 **Q: Can `mc list` show player names without enabling RCON?** Yes — it falls back to the online query (SLP `players.sample`) when RCON is off; the list may be incomplete (Vanilla truncates it, anti-bot plugins may leave it empty or stuff it with fake names). For a 100% complete list you still need RCON. The output labels the source used.
 
