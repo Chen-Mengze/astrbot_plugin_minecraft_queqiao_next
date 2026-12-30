@@ -18,9 +18,6 @@ from astrbot.core.star.filter.command import GreedyStr
 from .core.constants import (
     CONNECT_FAIL_NOTIFY_DELAY_MAX,
     CONNECT_FAIL_NOTIFY_DELAY_MIN,
-    DEFAULT_IMAGE_HTTP_HOST,
-    DEFAULT_IMAGE_HTTP_PORT,
-    DEFAULT_IMAGE_UPLOAD_TIMEOUT,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_START,
     LEGACY_PLUGIN_DATA_DIR,
@@ -37,16 +34,7 @@ from .core.server_manager import ServerManager
 from .handlers.commands import CommandHandler, parse_direct_address
 from .services.binding import BindingService
 from .services.connect_watch import ConnectWatch
-from .services.image_bed import (
-    BuiltinHttpUploader,
-    ImageBedUploader,
-    ImageBedUploaderGroup,
-)
-from .services.message_bridge import (
-    MessageBridge,
-    build_chatimage_code,
-    resolve_image_url,
-)
+from .services.message_bridge import MessageBridge
 from .services.metrics import MetricsCollector
 from .services.monitor import MonitorCollector
 from .services.panel_prefs import PanelPrefsStore
@@ -58,9 +46,6 @@ from .services.translator import Translator
 from .services.web_api import WebApiController
 
 DEFAULT_TIMEOUT = 30
-
-# 图床条目模板 key（AstrBot 会在每个条目上写入 __template_key 持久化）
-TEMPLATE_KEY_BUILTIN_HTTP = "builtin_http"
 
 
 def _migrate_legacy_data_dir(
@@ -104,7 +89,7 @@ def _migrate_legacy_data_dir(
     PLUGIN_NAME,
     "Chen-Mengze",
     "通过鹊桥模组连接 Minecraft 服务器，实现群服消息互通与服务器管理",
-    "v0.10.0",
+    "v0.11.0",
     "https://github.com/Chen-Mengze/astrbot_plugin_minecraft_queqiao_next",
 )
 class MinecraftQueQiaoPlugin(Star):
@@ -129,7 +114,6 @@ class MinecraftQueQiaoPlugin(Star):
             context, self.translator, self.session_sender
         )
         self.renderer = InfoRenderer()
-        self.image_bed = ImageBedUploaderGroup()
         self.metrics = MetricsCollector()
         self.terminal_logs = TerminalLogStore(data_dir)
         self.monitor = MonitorCollector(data_dir, self.server_manager)
@@ -147,7 +131,6 @@ class MinecraftQueQiaoPlugin(Star):
             context,
             self.server_manager,
             self.binding_service,
-            self.image_bed,
             self.metrics,
             self._configs,
             self.terminal_logs,
@@ -180,11 +163,6 @@ class MinecraftQueQiaoPlugin(Star):
         供 initialize() 与配置热重载（reload_config）共用；调用方需保证
         先清空旧的运行时状态（self._configs / message_bridge 索引）。
         """
-        # 图片转存与 MC 服务器无关：必须在「无服务器配置」的空判之前启动，
-        # 否则一台服务器都没配时图床被静默跳过，reload_config() 停掉后也不再
-        # 恢复（历史缺陷，本次修复）
-        await self._setup_image_services()
-
         raw_servers = self.config.get("mc_servers", []) or []
         if not isinstance(raw_servers, list) or not raw_servers:
             logger.warning(f"[{PLUGIN_NAME}] 未配置任何服务器")
@@ -253,13 +231,12 @@ class MinecraftQueQiaoPlugin(Star):
         """停止所有运行时连接与监听（不触碰 self.config）。"""
         self.connect_watch.close()
         self.session_sender.reset()
-        await self.image_bed.stop_builtin()
         await self.server_manager.stop_all()
         await self.monitor.stop()
 
     # 面板「功能设置」维护的纯逻辑开关：就地更新运行时配置即可生效，无需
-    # 热重载（热重载会断开全部连接、重启监控采集与内置图床，代价与收益不
-    # 匹配）。键名与 ServerConfig 属性一一对应；消息转发字段在 conf 里位于
+    # 热重载（热重载会断开全部连接、重启监控采集，代价与收益不匹配）。
+    # 键名与 ServerConfig 属性一一对应；消息转发字段在 conf 里位于
     # message 子对象，Web API 侧先展平再交给本方法。
     SOFT_CONFIG_KEYS = (
         "enable_local_translation",
@@ -268,8 +245,6 @@ class MinecraftQueQiaoPlugin(Star):
         "forward_join_leave_to_astrbot",
         "forward_death_to_astrbot",
         "forward_achievement_to_astrbot",
-        "forward_image_to_mc",
-        "forward_image_from_mc",
         "auto_forward_prefix",
         "target_sessions",
         "terminal_days",
@@ -291,8 +266,6 @@ class MinecraftQueQiaoPlugin(Star):
         "forward_join_leave_to_astrbot": False,
         "forward_death_to_astrbot": False,
         "forward_achievement_to_astrbot": False,
-        "forward_image_to_mc": False,
-        "forward_image_from_mc": False,
         "notify_on_connect": False,
         "notify_on_connect_fail": False,
         "quiet_hours_enabled": False,
@@ -382,22 +355,6 @@ class MinecraftQueQiaoPlugin(Star):
         await self._apply_runtime_config()
         logger.info(f"[{PLUGIN_NAME}] 配置热重载完成")
 
-    async def apply_image_bed_config(self) -> None:
-        """只重建图片转存子系统，不触碰 MC 连接与监控采集。
-
-        面板保存图床条目/开关时调用：先停内置 HTTP 监听，再按 self.config
-        当前值重建条目并重启监听。与 reload_config() 的区别在于**不会断开
-        任何 MC 服务器连接**，保存图床配置不引发全服重连抖动。
-        _setup_image_services() 本身幂等（先清空 uploaders 再重建），可安全
-        重复调用。
-        """
-        logger.info(f"[{PLUGIN_NAME}] 图床配置已更新，正在重建图片转存子系统...")
-        await self.image_bed.stop_builtin()
-        await self._setup_image_services()
-        logger.info(
-            f"[{PLUGIN_NAME}] 图床配置生效: {self.image_bed.service_names}"
-        )
-
     async def terminate(self) -> None:
         """插件卸载时清理所有连接。"""
         logger.info(f"[{PLUGIN_NAME}] 正在关闭...")
@@ -409,94 +366,6 @@ class MinecraftQueQiaoPlugin(Star):
 
         await self._stop_runtime()
         logger.info(f"[{PLUGIN_NAME}] 已关闭")
-
-    async def _setup_image_services(self) -> None:
-        """按根级配置构建图片转存条目并启动内置 HTTP 监听。
-
-        `enable_image_upload` 是总开关；`image_upload_services` 是与
-        mc_servers 同款的条目列表，内置图片 HTTP 服务与其它第三方图床
-        混排在同一列表里，按列表顺序逐个尝试（内置条目通常放前面）。
-        内置条目需要占用本机端口，构建后统一调用 `start_builtin()` 启动。
-        """
-        self.image_bed.uploaders = []
-        if not _to_bool(self.config.get("enable_image_upload"), False):
-            return
-
-        entries = self.config.get("image_upload_services") or []
-        if isinstance(entries, dict):  # 防御：误存成单项对象
-            entries = [entries]
-        # 上传超时是全局根级配置，逐个注入第三方图床条目；非正数回落默认值
-        upload_timeout = max(
-            1,
-            _to_int(
-                self.config.get("image_upload_timeout"),
-                DEFAULT_IMAGE_UPLOAD_TIMEOUT,
-            ),
-        )
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            if not _to_bool(entry.get("enabled"), True):
-                continue
-
-            if self._is_builtin_entry(entry):
-                uploader = BuiltinHttpUploader(
-                    host=_to_str(entry.get("host"), DEFAULT_IMAGE_HTTP_HOST),
-                    port=_to_int(entry.get("port"), DEFAULT_IMAGE_HTTP_PORT),
-                    base_url=_to_str(entry.get("base_url"), ""),
-                    name=_to_str(entry.get("name"), ""),
-                )
-                if not uploader.enabled:
-                    logger.warning(
-                        f"[{PLUGIN_NAME}] 内置图片 HTTP 服务条目 "
-                        f"{uploader.display_name}: base_url 为空或不是 "
-                        "http(s) 地址，服务不会启动。请填写玩家客户端可访问的"
-                        "地址前缀，如 http://公网IP:8765（不能用 127.0.0.1，"
-                        "除非玩家与服务同机）"
-                    )
-                    continue
-                self.image_bed.uploaders.append(uploader)
-                continue
-
-            uploader = ImageBedUploader(
-                upload_url=_to_str(entry.get("upload_url"), ""),
-                token=_to_str(entry.get("token"), ""),
-                response=_to_str(entry.get("response"), "text"),
-                name=_to_str(entry.get("name"), ""),
-                file_field=_to_str(entry.get("file_field"), "file"),
-                headers=_to_str(entry.get("headers"), ""),
-                form_fields=_to_str(entry.get("form_fields"), ""),
-                timeout=upload_timeout,
-            )
-            if not uploader.enabled:
-                logger.warning(
-                    f"[{PLUGIN_NAME}] 图床条目 {uploader.display_name or '未命名'}: "
-                    f"upload_url 需为 http(s):// 开头且 response 为 text/json，"
-                    "已忽略"
-                )
-                continue
-            self.image_bed.uploaders.append(uploader)
-
-        await self.image_bed.start_builtin()
-        if self.image_bed.enabled:
-            logger.info(
-                f"[{PLUGIN_NAME}] 图片转存服务已启用: {self.image_bed.service_names}"
-            )
-
-    @staticmethod
-    def _is_builtin_entry(entry: dict) -> bool:
-        """判断条目是否为内置图片 HTTP 服务（builtin_http 模板）。
-
-        以 `__template_key` 为准（AstrBot 保存 template_list 时会写入）；
-        缺失时按字段特征兜底：带 `base_url` 且无 `upload_url` 视为内置条目。
-        """
-        key = _to_str(entry.get("__template_key"), "").strip().lower()
-        if key:
-            return key == TEMPLATE_KEY_BUILTIN_HTTP
-        return (
-            bool(_to_str(entry.get("base_url"), "").strip())
-            and not _to_str(entry.get("upload_url"), "").strip()
-        )
 
     async def _notify_duplicate_server(self, config: ServerConfig) -> None:
         """server_name 重复被忽略时，把告警发到该配置的目标会话。
@@ -943,54 +812,37 @@ class MinecraftQueQiaoPlugin(Star):
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_message(self, event: AstrMessageEvent):
-        """处理外部消息：自定义指令匹配与转发到 MC（含图片）。
+        """处理外部消息：自定义指令匹配与转发到 MC。
 
         不要用 `is_at_or_wake_command` 短路：QQ 回复/转发 Bot 消息时客户端
         会自动附带 @Bot（AstrBot 唤醒判定会因此标记唤醒命令），若在此 return，
-        这类回复内容将永远无法转发到游戏。空消息（无文本无图片）由下方统一过滤。
+        这类回复内容将永远无法转发到游戏。空消息（无文本）由下方统一过滤。
         """
         umo = event.unified_msg_origin
         text = event.get_message_str().strip()
-
-        # 图片不参与文本匹配，但可随消息一起转发到 MC
-        images = self._extract_images(event)
-        if not text and not images:
+        if not text:
             return
 
-        # 自定义指令：仅在会话绑定的服务器上匹配（按文本匹配，图片不参与）
-        if text:
-            for server_name, config in self.message_bridge.servers_for_session(umo):
-                actual = self.command_handler.match_custom_command(server_name, text)
-                if actual:
-                    instance = self.server_manager.get(server_name)
-                    if instance is None:
-                        continue
-                    output = await instance.execute_command(actual)
-                    reply = (
-                        f"✅ 已执行：{actual}\n{output}".rstrip()
-                        if output is not None
-                        else f"❌ 执行失败：{actual}"
-                    )
-                    yield event.plain_result(reply)
-                    event.stop_event()
-                    return
+        # 自定义指令：仅在会话绑定的服务器上匹配
+        for server_name, config in self.message_bridge.servers_for_session(umo):
+            actual = self.command_handler.match_custom_command(server_name, text)
+            if actual:
+                instance = self.server_manager.get(server_name)
+                if instance is None:
+                    continue
+                output = await instance.execute_command(actual)
+                reply = (
+                    f"✅ 已执行：{actual}\n{output}".rstrip()
+                    if output is not None
+                    else f"❌ 执行失败：{actual}"
+                )
+                yield event.plain_result(reply)
+                event.stop_event()
+                return
 
         # 转发到 MC
-        if await self._relay_to_minecraft(event, umo, text, images):
+        if await self._relay_to_minecraft(event, umo, text):
             event.stop_event()
-
-    @staticmethod
-    def _extract_images(event: AstrMessageEvent) -> list:
-        """取出消息链中的图片组件（供转发到 MC 使用）。
-
-        只关心消息内容里实际携带的图片段；纯文本消息返回空列表。
-        """
-        try:
-            from astrbot.api.message_components import Image
-        except Exception:
-            return []
-        components = event.get_messages() or []
-        return [comp for comp in components if isinstance(comp, Image)]
 
     @staticmethod
     def _extract_reply_mention(
@@ -1035,32 +887,10 @@ class MinecraftQueQiaoPlugin(Star):
             return None
         return match.group("player")
 
-    @staticmethod
-    def _describe_image(comp: object | None) -> str:
-        """概要描述图片组件字段，用于「拿不到 URL」时的排障日志。"""
-
-        def brief(value: object) -> str:
-            if not value:
-                return ""
-            text = str(value)
-            if text.startswith("base64://"):
-                return "base64://<...>"
-            return text if len(text) <= 48 else text[:48] + "..."
-
-        url = brief(getattr(comp, "url", ""))
-        file_ = brief(getattr(comp, "file", ""))
-        path = brief(getattr(comp, "path", ""))
-        return f"url={url!r} file={file_!r} path={path!r}"
-
     async def _relay_to_minecraft(
-        self, event: AstrMessageEvent, umo: str, text: str, images: list | None = None
+        self, event: AstrMessageEvent, umo: str, text: str
     ) -> bool:
-        """把外部会话消息按前缀规则转发到绑定的 MC 服务器。
-
-        `images` 为消息链中的图片组件列表；仅当服务器开启了
-        `forward_image_to_mc` 且能解析出玩家客户端可访问的 URL 时，
-        才以 ChatImage 代码形式追加到广播内容。
-        """
+        """把外部会话消息按前缀规则转发到绑定的 MC 服务器。"""
         targets = self.message_bridge.servers_for_session(umo)
         if not targets:
             logger.debug(f"[{PLUGIN_NAME}] 会话 {umo} 未绑定任何服务器，跳过转发")
@@ -1089,43 +919,7 @@ class MinecraftQueQiaoPlugin(Star):
 
             # 文本部分（供回声抑制与格式占位符使用）
             content = self.message_bridge.strip_relay_prefix(config, text)
-
-            # 图片 → ChatImage 代码（[[CICode,url=...,name=...]]）
-            image_codes = []
-            skipped_images = 0
-            skipped_sample: object | None = None
-            skip_reason: str | None = None
-            if images and config.forward_image_to_mc:
-                for comp in images:
-                    url, reason = await resolve_image_url(
-                        comp, self.image_bed
-                    )
-                    if url:
-                        image_codes.append(
-                            build_chatimage_code(url, config.chatimage_name)
-                        )
-                    else:
-                        skipped_images += 1
-                        if skipped_sample is None:
-                            skipped_sample = comp
-                            skip_reason = reason
-            elif images:
-                # 默认关闭：多数服务器未装 ChatImage，开箱不应外溢；
-                # 但用户排查时这里必须有可见日志，否则图片静默丢失无从查起
-                logger.info(
-                    f"[{PLUGIN_NAME}][{server_name}] 消息含 {len(images)} 张图片，"
-                    "但未开启 forward_image_to_mc，图片未转发"
-                )
-
-            if not content and not image_codes:
-                if skipped_images:
-                    logger.warning(
-                        f"[{PLUGIN_NAME}][{server_name}] 消息中的图片均无可访问"
-                        f"的公开 URL（{skipped_images} 张），已跳过。"
-                        f"图片组件: {self._describe_image(skipped_sample)}；"
-                        f"兜底状态: {self.image_bed.status_text}；"
-                        f"原因: {skip_reason or '未知'}"
-                    )
+            if not content:
                 continue
 
             message = content
@@ -1133,9 +927,7 @@ class MinecraftQueQiaoPlugin(Star):
             # 在游戏内显示 `@玩家名`（回声抑制仍以 content 为准，不含 @）
             mention = self._extract_reply_mention(event, config)
             if mention:
-                message = f"@{mention}" + (f" {message}" if message else "")
-            if image_codes:
-                message = (message + " " if message else "") + " ".join(image_codes)
+                message = f"@{mention} {message}"
 
             formatted = config.broadcast_format.format(
                 # {platform} 先经平台名称映射（platform_names，如 aiocqhttp→QQ）；
@@ -1154,9 +946,7 @@ class MinecraftQueQiaoPlugin(Star):
                     f"[{config.platform_display_name(platform_label)}]{sender}: {message[:60]}"
                 )
                 continue
-            # 记录以防止该消息从游戏回传时形成回声。
-            # 回声抑制只针对可被玩家复述的文本部分；图片代码由服务端广播，
-            # 不会以玩家聊天事件回传，因此以纯文本 content 作为抑制键
+            # 记录以防止该消息从游戏回传时形成回声
             self.message_bridge.mark_forwarded(server_name, content)
             self.metrics.record_relay_to_mc(server_name)
             relayed = True
@@ -1170,17 +960,6 @@ class MinecraftQueQiaoPlugin(Star):
                 f"[{PLUGIN_NAME}][{server_name}] 群消息 → 游戏: "
                 f"[{config.platform_display_name(platform_label)}]{sender}: {message}"
             )
-            if image_codes:
-                self.metrics.record_image_relayed(len(image_codes))
-                extra = (
-                    f"，另 {skipped_images} 张无公开 URL 已跳过"
-                    if skipped_images
-                    else ""
-                )
-                logger.info(
-                    f"[{PLUGIN_NAME}][{server_name}] 已转发 {len(image_codes)} "
-                    f"张图片到游戏内{extra}"
-                )
             # 转发成功后按 mark_option 给出回执（text 文本回复 / none 不提醒）
             await self.message_bridge.mark_relayed(event, config)
 

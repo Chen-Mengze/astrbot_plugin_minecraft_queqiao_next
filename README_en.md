@@ -1,8 +1,8 @@
 <div align="center">
 <h1>Minecraft Queqiao</h1>
-<p><strong>Connect Minecraft servers to AstrBot via the QueQiao mod for message and image bridging and server management</strong></p>
-<p><img alt="version" src="https://img.shields.io/badge/version-v0.10.0-blue"></p>
-<p><sub>Minecraft &nbsp;&nbsp; QueQiao &nbsp;&nbsp; Message Bridge &nbsp;&nbsp; Image Bridge &nbsp;&nbsp; Group Bridge</sub></p>
+<p><strong>Connect Minecraft servers to AstrBot via the QueQiao mod for message bridging and server management</strong></p>
+<p><img alt="version" src="https://img.shields.io/badge/version-v0.11.0-blue"></p>
+<p><sub>Minecraft &nbsp;&nbsp; QueQiao &nbsp;&nbsp; Message Bridge &nbsp;&nbsp; Group Bridge</sub></p>
 <p><a href="README.md">中文</a> &nbsp;/&nbsp; <strong>English</strong></p>
 </div>
 
@@ -11,15 +11,13 @@
 Connects Minecraft servers to AstrBot through the [QueQiao](https://github.com/17TheWord/QueQiao) mod, bridging group chat with in-game chat and providing server management.
 
 - **Chat bridge**: two-way forwarding between in-game chat and group messages; replying to a game message forwarded by the bot automatically prepends `@原玩家名` (the original player name) in-game, so everyone sees who replied
-- **Image forwarding**: group images relayed into the game (players need the [ChatImage](https://github.com/kitUIN/ChatImage) mod installed to render them); in-game images / links are downloaded and sent back to the group
 - **Event broadcast**: player join / quit / death / achievement events forwarded to sessions (death & achievements unsupported on Vanilla/Velocity)
 - **Quiet hours**: give each server a silent window (e.g. `23:00`–`08:00`) that mutes the game message types and connection notices you pick, so nothing pings the group overnight
 - **Server management**: status queries, online player list, remote command execution
 - **Web Dashboard**: view server status, performance monitoring (TPS / latency), the bridge terminal in real time and connection observability (reconnect count / phase / limit alert, API timeout count), with quick broadcast and command console
-- **Image-bed panel**: a dedicated “🖼️ 图床” tab at the right end of the dashboard's server-tab bar to manage image transfer directly — the master switch, upload timeout, full add/edit/delete and reordering of image bed entries, the built-in HTTP service runtime state, and a one-click test upload that runs the whole chain with built-in probe images and colour-codes the result (green / yellow / red) by ChatImage compatibility
 - **Manage servers from the panel**: create servers, enable / disable, edit connection settings and target sessions, or delete entries right from the dashboard; disabled servers stay visible as grey cards and can be enabled with one click — saving backs up the config and hot-reloads automatically
 - **Multiple servers**: connect several servers, each with independent forwarding settings
-- **Multiple platforms**: OneBot (personal QQ), QQ Official Bot (WebSocket / Webhook), Telegram, Discord and other AstrBot adapters can all act as external sessions; QQ Official Bot support covers plain-text proactive messages, group-scene priming and business error codes
+- **Supported platforms**: only the two platform interfaces OneBot v11 (`aiocqhttp`) and QQ Official Bot (`qq_official` / `qq_official_webhook`) are supported; QQ Official Bot support covers plain-text proactive messages, group-scene priming and business error codes
 - **Flexible transport**: forward mode (plugin dials QueQiao) or reverse mode (QueQiao dials plugin, ideal for rented servers)
 
 ## Commands
@@ -59,7 +57,7 @@ Example: `tp <&X&> <&y&> <&z&><<>>tp {sender} <&X&> <&y&> <&z&>` — if user A h
 
 ### Full config editor (top-right “📝 配置”)
 
-The standalone config page has been folded into the dashboard: click “📝 配置” in the top-right corner to switch the page to the full config view, where you edit every field of the plugin config template visually (MC servers, image hosting, forwarding and sessions, and so on) or switch to JSON mode for direct editing; “💾 保存并重载” (save and reload) first backs up the old config, then writes it atomically and hot-reloads it, and the monitoring panel refreshes automatically after saving. Use “📊 返回监控” (back to monitoring) to return.
+The standalone config page has been folded into the dashboard: click “📝 配置” in the top-right corner to switch the page to the full config view, where you edit every field of the plugin config template visually (MC servers, forwarding and sessions, and so on) or switch to JSON mode for direct editing; “💾 保存并重载” (save and reload) first backs up the old config, then writes it atomically and hot-reloads it, and the monitoring panel refreshes automatically after saving. Use “📊 返回监控” (back to monitoring) to return.
 
 ### Managing servers from the panel
 
@@ -70,18 +68,6 @@ The dashboard (plugin Pages) manages the servers in your config directly — no 
 - **Edit / delete**: click a grey card to open the form and change the server name, display name, transport (forward / reverse) and address, token (leave empty to keep the current one) or target sessions (one per line), or delete the entry
 - **Inactive entries stay visible**: an entry with an empty or duplicate server name is skipped by the main flow; it is shown as a grey “未生效” card so the problem is easy to spot
 - Every save backs up the previous config to `data_dir/conf_backups/`, writes it atomically and **hot-reloads** (old connections are dropped and rebuilt from the new config); a failure never corrupts the in-memory config
-
-### Dashboard image-bed panel
-
-The dashboard has a dedicated “🖼️ 图床” (Image Bed) tab pinned at the right end of the server-tab bar (entering it hides the stat cards and the server-card area):
-
-- **Master switch & timeout**: the root-level `enable_image_upload` (when off, no upload is attempted) and `image_upload_timeout` (upload timeout in seconds) are toggled / edited at the top of the panel and take effect on save
-- **Full entry management**: each entry is a card showing its kind (built-in / third-party), enabled state, why it is (or is not) active (disabled entry / invalid URL / wrong response type are all spelled out), address and runtime state; “new” entries are created with the template defaults filled in, editing covers every field, and deletion asks for confirmation
-- **Reorder entries**: the “⬆ 上移 / ⬇ 下移” (move up / move down) buttons on each card set the order in which image beds are tried; uploads walk the list from top to bottom, so the higher an entry sits the earlier it is tried, and the new order takes effect as soon as you save
-- **Built-in HTTP service runtime**: `builtin_http` entries show a “running / not running” badge reflecting the real state (not started / stopped / failed to start)
-- **🧪 Test upload**: with no parameters at all, a built-in PNG probe is pushed through the whole upload chain per entry and the hosted image is read back to verify its real format, with the result colour-coded — 🟢 **green = pass** (the produced format can be rendered by ChatImage), 🟡 **yellow = usable but limited** (the image bed re-encodes images to webp, which ChatImage cannot render, so the upload succeeds but nothing shows in game) and 🔴 **red = failed** (listed as “image-bed name: reason”) — configuration problems are identified in one click
-
-Every save is **partial-effect** (only the image-transfer subsystem is rebuilt; no MC connection is touched). The image-transfer subsystem is also decoupled from the MC server config, so the image bed starts even when no server is configured at all.
 
 ### Dashboard feature-settings panel
 
@@ -134,9 +120,6 @@ The “⚙ 设置” button at the top right (next to the auto-refresh toggle) o
 | `platform_names` | list | `["aiocqhttp=QQ", "qq_official=QQ官方", "qq_official_webhook=QQ官方"]` | Platform name mapping: `raw=display`, e.g. `aiocqhttp=QQ` |
 | `broadcast_color` | string | `white` | Message color; MC color name or `#RRGGBB` |
 | `mark_option` | string | `none` | Acknowledgement after a successful relay: `text` replies ✅ / `none` silent |
-| `forward_image_to_mc` | bool | `false` | Relay group images into the game (requires ChatImage on the client to render; otherwise the CICode text is shown) |
-| `chatimage_name` | string | `图片` | In-game display name for the image |
-| `forward_image_from_mc` | bool | `false` | In-game images (CICode / links) downloaded and sent back as images |
 
 > Get a session's UMO with the plugin's **`/mc sid`** command (AstrBot's built-in `/sid` also works): send it in the target group/DM, and the `UMO` field in the reply is the value to fill in (e.g. `aiocqhttp:GroupMessage:123456789`). A group UMO may also look like `aiocqhttp:GroupMessage:123456789_987654321` (the first part is the QQ number of the member who ran the command); matching uses the adapter, message type and group number, so messages from other members of the same group are relayed too. This list drives three things at once: which sessions receive MC messages, which sessions' messages are relayed into MC, and which server the `mc` commands issued in that session belong to.
 >
@@ -166,10 +149,9 @@ The plugin supports AstrBot's QQ Official Bot adapters (`qq_official` and `qq_of
 | Passive replies | Valid for **60 minutes** after a message; at most **5** replies per group message, **4** per DM |
 | Proactive messages | About **20/minute and 1000/day** per group; exceeding it returns `40034100`, and the plugin pauses pushes to that group until the quota recovers |
 | Format | Game chat is sent as **plain text** (Markdown is explicitly disabled so brackets such as `[MC]` are not swallowed by rendering) |
-| Images | Group and DM images are supported; the plugin hands them to AstrBot for upload. A QQ group message supports one image, so extra images are split into additional messages and consume proactive quota |
 | Identity | Senders are **openids**, not QQ numbers; when no nickname is available the game shows `用户<first 6 chars>`. Bindings are keyed by openid too |
 | Quoted replies | The QQ Official adapter does not expose the quoted message text, so the plugin cannot recover the player name: replies are still relayed into the game, but without prepending `@player` |
-| Channels | Both groups and guild channels use `GroupMessage`; channel IDs are numeric. `/mc sid` returns the correct UMO. Proactive channel pushes depend on the last received message ID, so after a restart a message must occur in that sub-channel first; image support is also weaker than groups, so groups are recommended |
+| Channels | Both groups and guild channels use `GroupMessage`; channel IDs are numeric. `/mc sid` returns the correct UMO. Proactive channel pushes depend on the last received message ID, so after a restart a message must occur in that sub-channel first — groups are recommended |
 
 **Common error codes**:
 
@@ -180,7 +162,7 @@ The plugin supports AstrBot's QQ Official Bot adapters (`qq_official` and `qq_of
 | `40034128` | Passive reply window / count exceeded | Ask a member to @mention the bot again |
 | `40034101` / `40054003` | Bot not in the group | Add the bot to the group first |
 | `40054002` | Bot muted | Wait for the mute to expire or contact a group admin |
-| `40054010` | URLs are not allowed | Disable image forwarding, or use an image bed / built-in HTTP transfer |
+| `40054010` | URLs are not allowed | Check the links in the relayed content and retry |
 
 > On startup and hot reload the plugin primes the QQ Official adapter's session scene for every target session, so the first proactive push after a restart is not silently skipped. A log line containing `QQ 官方目标会话场景预置` confirms it worked.
 
@@ -223,73 +205,6 @@ When you would rather not have the group pinged by game activity overnight, give
 </details>
 
 - Both the dashboard's “功能设置 → 🌙 免打扰” panel and the AstrBot plugin config page let you toggle it, pick the window and tick the types; saving takes effect immediately without reconnecting
-
-### Relaying images into the game (ChatImage)
-
-With `forward_image_to_mc` enabled, images in group messages are broadcast as messages carrying a URL, which each player's client downloads and renders:
-
-```
-[QQ]UserA: [[CICode,url=https://example.com/images/example.png,name=图片]]
-```
-
-- Only enable it on servers where players have the [ChatImage](https://github.com/kitUIN/ChatImage) mod (Fabric / Forge / NeoForge) installed — otherwise only the `[[CICode,...]]` text is shown
-- The image URL must be reachable from player clients; when an image has no public URL (the log says "图片均无可访问的公开 URL"), turn on the root-level `enable_image_upload` and configure `image_upload_services` (see below)
-- When `auto_forward_prefix` is set, only images in messages carrying the prefix are relayed (a bare image message has no text and never matches the prefix)
-
-### Relaying in-game images to external sessions
-
-With `forward_image_from_mc` enabled, ChatImage `[[CICode,url=...]]` codes or image links in game chat are downloaded and sent to the group as images:
-
-- `http(s)://` links are downloaded directly; `file://` local files are only readable when AstrBot runs on the same machine as the game
-- On download failure (dead link, invisible local file, etc.) the original code/link text is kept
-- 5 MB per image, 15 s download timeout
-
-#### Built-in image HTTP service
-
-Some protocol clients deliver images only as base64 / local files with no externally reachable URL. Add a **"Built-in image HTTP service"** entry (template `builtin_http`) in `image_upload_services` — the plugin caches the image bytes in its built-in HTTP service and broadcasts `{base_url}/img/<token>` for player clients to load. **The prerequisite is that AstrBot has a publicly reachable address**; image bytes are cached in memory for 30 minutes (up to 500 entries). This service only stores bytes as-is and never re-encodes them, so whatever you send is what comes back (the image-bed test normally turns green). All of these entries can also be maintained directly in the dashboard's “🖼️ 图床” panel — no config file editing needed.
-
-#### Generic image bed
-
-Automatically upload images without a public URL to an image bed to get a publicly reachable link, then broadcast it into the game:
-
-1. Turn on the root-level switch `enable_image_upload`
-2. Adjust `image_upload_timeout` (upload timeout, default 30 s) as needed
-3. Add image bed entries in `image_upload_services`: no bed is loaded by default — “new” lets you pick the **built-in HTTP service**, the **“Custom”** template (any upload endpoint), or a pre-configured template (endpoint and response mode pre-filled, just supply a token where needed)
-
-> 💡 All three steps above can be done in the dashboard's “🖼️ 图床” panel: the master switch and timeout live at the top, entries are created / edited from templates with “new / edit”, and “🧪 Test upload” verifies the configuration right away.
-
-| Entry field | Type | Default | Description |
-|-------------|------|---------|-------------|
-| `enabled` | bool | `true` | Enable this image bed entry |
-| `name` | string | empty | Display name (logs/labels only) |
-| `upload_url` | string | empty | **Full upload endpoint URL (not the site homepage)** |
-| `token` | string | empty | API token (sent as `Authorization: Bearer <token>` header plus a `token` form field; imgbb is the exception and receives it as the `key` form field); leave empty for token-free beds |
-| `response` | string | `text` | Response parsing: `text` = the response body is the link; `json` = the `url` field (falling back to the first `http(s)://` field) |
-| `file_field` | string | `file` | Multipart file field name (`image` for img402 / imgbb, `smfile` for S.EE) |
-| `headers` | string | empty | Custom request headers: one `Name: Value` per line (or a JSON object) |
-| `form_fields` | string | empty | Extra plain form fields: one `Name: Value` per line (or a JSON object) |
-
-Pre-configured templates:
-
-<details>
-<summary>Show pre-configured templates</summary>
-
-| Template | Region | Token | Response | Size / quota | Notes |
-|----------|--------|-------|----------|--------------|-------|
-| `imglink` | overseas | no | `json` | ≤25MB per image | anonymous direct upload; the server re-encodes images and can be slow |
-| `img402.dev` | overseas | no | `json` | ≤10MB per image | file field is `image`; ≤1MB stored permanently, 1–10MB for 30 days; behind Cloudflare, occasional timeouts |
-| `pngurl` | domestic | no | `json` | — | successor of pngcdn.cn; guest uploads are rate-limited, register and supply a token for regular use |
-| `anyapi` | domestic relay | no | `json` | suggested ≤10MB per file | anyapi relay proxy |
-| `see` | domestic | yes | `json` | ≤5MB per image | S.EE / sm.ms; file field is `smfile`, put the key in the request header |
-| `imgbb` | overseas | yes | `json` | ≤32MB per image | established API; file field is `image`, key submitted as the `key` form field |
-
-</details>
-
-- Only templates verified to work are kept: `catbox` / `litterbox` (requests blocked), `imgloc` (endpoint domain gone), `xinyew` / `xunjinlu` (blocked by a WAF) and `picui` (outputs webp only, which the game cannot display) were removed; if you still need them, use the `custom` template and fill in the endpoint yourself
-- Uploads send the image's **real format** in the MIME type and filename suffix (png / jpg / webp …) so image beds do not reject it as a generic file
-- Multiple enabled entries are **tried in list order** (use the “⬆ 上移 / ⬇ 下移” buttons in the panel to change which one comes first); the first success is broadcast into the game; when all fail, a warning aggregates each failure as `name: reason`
-- ⚠️ **Privacy notice**: group images are uploaded to the image bed — enable only when needed
-- ⚠️ **webp images may not show up**: rendering in game depends on ChatImage, which only supports png / jpg / jpeg / jfif / gif / ico / bmp and **does not support webp**. Images in chat are mostly png / jpg, but some image beds re-encode everything they host to webp; when the resulting link is webp the chat bar shows no picture (only the code text). “🧪 Test upload” sends a single PNG and reads the hosted image back to check its format: png / jpg and friends turn it green, while a product that became webp turns it yellow. A yellow result means the image bed re-encodes images to webp — switch to one that stores images as-is (such as `pngurl` or `img402.dev`)
 
 ### Server display name and format placeholders
 
@@ -374,7 +289,7 @@ TPS and latency monitoring are **enabled by default, zero-config**: a background
 | Enable switch | `on` | Stops sampling when off |
 | Sample interval | `60` s | Minimum `10` s |
 | Retention | `7` days | Older samples pruned automatically |
-| TPS command | `auto` | Auto-picks by server type (Forge → `forge tps`; NeoForge → `neoforge tps`, falling back to `forge tps`; Fabric/Quilt → `spark tps`; Paper/Spigot → `tps`). If the type cannot be identified, common commands are tried in order and the first working one is remembered; it may also be pinned manually. Over QueQiao RCON, Forge/NeoForge are queried per overworld dimension (single-line output) so the full multi-dimension output cannot be truncated |
+| TPS command | `auto` | Auto-picks by server type (Forge → `forge tps`; NeoForge → `neoforge tps`, falling back to `forge tps`; Fabric/Quilt → `spark tps`; Paper/Spigot → `tps`). If the type cannot be identified, common commands are tried in order and the first working one is remembered; it may also be pinned manually. Over QueQiao RCON, Forge is queried per overworld dimension (single-line output) so the full multi-dimension output cannot be truncated; NeoForge runs the full `neoforge tps` and parses only the trailing `Overall` summary line (dimension lines are ignored; missing `Overall` is treated as unavailable) |
 | Latency domain | empty | Public address of the MC server (may include a port, e.g. `mc.example.com:25565`) for player-perspective latency; empty disables latency probing |
 
 - **TPS**: parsed from a TPS command executed over RCON — the server must support the command (Vanilla reports it as unavailable); Forge/NeoForge output a single average TPS, so the panel shows one value (Bukkit forks / Spark still show the 1m/5m/15m windows). Long RCON replies are read in full, so they are never truncated or mixed into the next query

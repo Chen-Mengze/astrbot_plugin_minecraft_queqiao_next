@@ -193,44 +193,6 @@ DEFAULT_DISPLAY_NAME = "MC"
 # 转发到 MC 成功后给原消息的回执文案（mark_option: text）
 MARK_TEXT_OK = "✅ 已转发到游戏内"
 
-# ---- ChatImage 图片转发 ----
-
-# 游戏端渲染图片依赖 ChatImage 模组（https://github.com/kitUIN/ChatImage）：
-# 图片以 [[CICode,url=...,name=...]] 代码广播进聊天栏，name 缺省用此名称
-DEFAULT_CHATIMAGE_NAME = "图片"
-
-# ChatImage 能解码的图片格式（官方「支持格式」段落：png / jpg / jpeg / jfif /
-# gif / ico / bmp）。webp、avif 不在其中——图床产物是这些格式时游戏内不会
-# 渲染出图片，图床检测因此把它们判为「受限」而不是「通过」
-CHATIMAGE_SUPPORTED_FORMATS: tuple[str, ...] = (
-    "png",
-    "jpeg",
-    "jfif",
-    "gif",
-    "ico",
-    "bmp",
-)
-
-# 第三方图床上传超时（秒，对应根级配置 image_upload_timeout）
-DEFAULT_IMAGE_UPLOAD_TIMEOUT = 30
-
-# 内置图片 HTTP 服务的监听参数（对应 builtin_http 模板的 host/port 默认值）
-DEFAULT_IMAGE_HTTP_HOST = "0.0.0.0"
-DEFAULT_IMAGE_HTTP_PORT = 8765
-
-# 内置图片 HTTP 服务的缓存参数：图片字节保留时长与最大条数。
-# 协议端不给公开 URL 的图片经此服务转存后，玩家客户端从
-# `{base_url}/img/<token>` 拉取；超时/超量条目在访问或登记时清理
-IMAGE_HOST_TTL = 1800  # 30 分钟
-IMAGE_HOST_MAX_IMAGES = 500
-
-# ---- MC → 外部：游戏内图片转发 ----
-
-# 游戏内聊天消息里的图片（ChatImage [[CICode,url=...]] 代码或直接贴出的图片链接）
-# 下载/读取后作为图片消息转发到外部会话。以下为下载上限与超时
-MAX_IMAGE_DOWNLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
-IMAGE_DOWNLOAD_TIMEOUT = 15  # 秒
-
 # ---- 性能监控（TPS / 延迟） ----
 # 监控采样按天分片持久化到 data_dir/monitor/<server>/YYYY-MM-DD.jsonl；
 # TPS 通过 RCON 执行 TPS 指令获取（Bukkit 系 tps / forge tps / spark tps 等），

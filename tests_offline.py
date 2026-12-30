@@ -1066,64 +1066,10 @@ assert "30" in _ritems7["low_frequency_threshold"]["hint"], \
     "阈值 hint 必须说明默认 30"
 print("OK  重连配置独立成组置底、默认 30 次后进入低频、低频间隔可自定义、旧配置兼容 全部通过")
 
-print("\n=== 26. 图片转发到 MC（ChatImage 联动） ===")
-from astrbot_plugin_minecraft_queqiao_next.services.message_bridge import (
-    build_chatimage_code as _bcc,
-    resolve_image_url as _riu,
-)
-from astrbot_plugin_minecraft_queqiao_next.core.constants import (
-    DEFAULT_CHATIMAGE_NAME as _DCN26,
-)
-
-# (a) 代码生成：[[CICode,url=...,name=...]]，name 缺省/留空回落「图片」
-assert _DCN26 == "图片"
-assert _bcc("https://gchat.qpic.cn/a/b.png") == \
-    "[[CICode,url=https://gchat.qpic.cn/a/b.png,name=图片]]"
-assert _bcc("https://x/y.png", "QQ图片") == \
-    "[[CICode,url=https://x/y.png,name=QQ图片]]"
-assert _bcc("https://x/y.png", "   ") == \
-    "[[CICode,url=https://x/y.png,name=图片]]"
-
-# (b) URL 解析优先级：url → file(http) → 文件服务注册兜底 → None
-class _Img26(Image):
-    """可控的图片组件桩：url/file 任意组合 + 可注入注册行为。"""
-    def __init__(self, url="", file="", register=None):
-        super().__init__(file=file, url=url)
-        self._register = register
-    async def register_to_file_service(self):
-        if self._register is None:
-            raise RuntimeError("no callback_api_base")
-        return self._register
-
-assert asyncio.run(_riu(_Img26(url="https://qpic.cn/a.png",
-                               file="base64://xxx")))[0] == "https://qpic.cn/a.png"
-assert asyncio.run(_riu(_Img26(url="", file="https://cdn.example/b.jpg")))[0] \
-    == "https://cdn.example/b.jpg"
-assert asyncio.run(_riu(_Img26(url="", file="base64://xxx")))[0] is None, \
-    "只有 base64 且无法注册时应返回 None（跳过该图片）"
-assert asyncio.run(_riu(_Img26(url="", file="",
-                               register="https://astrbot.example/api/file/t")))[0] \
-    == "https://astrbot.example/api/file/t", "文件服务兜底应生成可访问链接"
-assert asyncio.run(_riu(_Img26(url="", file="", register="not-a-url")))[0] is None
-assert asyncio.run(_riu(_Img26(url="", file="", register=None)))[0] is None, \
-    "注册失败不得抛异常，应返回 None"
-_r26_ret = asyncio.run(_riu(_Img26(url="", file="base64://xxx")))
-assert _r26_ret[1] and "无公开 URL" in _r26_ret[1], \
-    "失败时必须给出排障原因（供日志展示）: " + repr(_r26_ret)
-
-# (c) 配置解析：默认关闭、可开启、名称缺省/清空回落「图片」
-_cfg26 = SC.from_dict({"message": {"forward_image_to_mc": True, "chatimage_name": "群图"}})
-assert _cfg26.forward_image_to_mc is True and _cfg26.chatimage_name == "群图"
-assert SC.from_dict({}).forward_image_to_mc is False
-assert SC.from_dict({}).chatimage_name == "图片"
-assert SC.from_dict({"message": {"forward_image_to_mc": "false", "chatimage_name": ""}})\
-    .chatimage_name == "图片"
-assert SC.from_dict({"message": {"forward_image_to_mc": "true"}}).forward_image_to_mc is True
-assert SC.from_dict({"message": {"chatimage_name": "  "}}).chatimage_name == "图片"
-
-# (d) 端到端：外部图片消息 → 转发为 ChatImage 代码广播进游戏
+print("\n=== 26. 图片转发功能已彻底移除（回归守卫） ===")
 from astrbot_plugin_minecraft_queqiao_next.main import MinecraftQueQiaoPlugin as _P26
 
+# 测试辅助：外部会话消息事件桩（后续章节复用）
 class _Ctx26:
     async def send_message(self, *a, **k): return True
 
@@ -1137,15 +1083,16 @@ class _Inst26:
 
 class _Ev26:
     """模拟外部会话消息事件（aiocqhttp 形态：message_str 只含文本）。"""
-    def __init__(self, text="", images=(), sender="群友A", platform="aiocqhttp"):
-        self._text = text; self._images = list(images)
-        self._sender = sender; self._platform = platform
+    def __init__(self, text="", sender="群友A", platform="aiocqhttp"):
+        self._text = text
+        self._sender = sender
+        self._platform = platform
         self.is_at_or_wake_command = False
         self.unified_msg_origin = "umo:GroupMessage:9"
         self.stopped = False
         self.message_obj = None
     def get_message_str(self): return self._text
-    def get_messages(self): return self._images
+    def get_messages(self): return []
     def get_sender_name(self): return self._sender
     def get_sender_id(self): return ""
     def get_platform_name(self): return self._platform
@@ -1154,1088 +1101,60 @@ class _Ev26:
 
 def _run26(coro): return asyncio.new_event_loop().run_until_complete(coro)
 
-# d1) 图片-only 消息 + 开启转发 → 广播 ChatImage 代码（默认名「图片」）
-_pi26 = _P26(_Ctx26(), {})
-_cfgI26 = SC.from_dict({"server": {"server_name": "IMG"},
-    "message": {"target_sessions": ["umo:GroupMessage:9"], "forward_image_to_mc": True}})
-_pi26.message_bridge.register_server(_cfgI26)
-_instI26 = _Inst26()
-_pi26.server_manager._servers["IMG"] = _instI26
-_evI26 = _Ev26(images=[_Img26(url="https://gchat.qpic.cn/a/b.png")])
-assert _run26(_pi26._relay_to_minecraft(_evI26, "umo:GroupMessage:9", "",
-                                        [_evI26._images[0]])) is True
-assert _instI26.client.sent == [
-    ("[QQ]群友A: [[CICode,url=https://gchat.qpic.cn/a/b.png,name=图片]]", "white"),
-], _instI26.client.sent
+def _drain26(agen):
+    async def _drain():
+        return [item async for item in agen]
+    return asyncio.new_event_loop().run_until_complete(_drain())
 
-# d2) 关闭转发 → 图片不进入游戏（纯文本消息照常）
-_pi26b = _P26(_Ctx26(), {})
-_cfgI26b = SC.from_dict({"server": {"server_name": "IMG"},
-    "message": {"target_sessions": ["umo:GroupMessage:9"], "forward_image_to_mc": False}})
-_pi26b.message_bridge.register_server(_cfgI26b)
-_instI26b = _Inst26()
-_pi26b.server_manager._servers["IMG"] = _instI26b
-assert _run26(_pi26b._relay_to_minecraft(
-    _Ev26(images=[_Img26(url="https://gchat.qpic.cn/a/b.png")]),
-    "umo:GroupMessage:9", "", [_Img26(url="https://gchat.qpic.cn/a/b.png")])) is False
-assert _instI26b.client.sent == [], "关闭转发后图片不得进入游戏"
-
-# d3) 文本 + 图片 → 文本与 CICode 拼接在同一广播里
-_pi26c = _P26(_Ctx26(), {})
-_pi26c.message_bridge.register_server(_cfgI26)
-_instI26c = _Inst26()
-_pi26c.server_manager._servers["IMG"] = _instI26c
-_imgc = _Img26(url="https://qpic.cn/c.png")
-assert _run26(_pi26c._relay_to_minecraft(
-    _Ev26(text="看看这张图", images=[_imgc]), "umo:GroupMessage:9",
-    "看看这张图", [_imgc])) is True
-assert _instI26c.client.sent == [
-    ("[QQ]群友A: 看看这张图 [[CICode,url=https://qpic.cn/c.png,name=图片]]", "white"),
-], _instI26c.client.sent
-
-# d4) 前缀过滤对图片同样生效：配置了转发前缀后，无文本的裸图片不转发
-_cfgI26d = SC.from_dict({"server": {"server_name": "IMG"},
-    "message": {"target_sessions": ["umo:GroupMessage:9"],
-                "auto_forward_prefix": "*", "forward_image_to_mc": True}})
-_pi26d = _P26(_Ctx26(), {})
-_pi26d.message_bridge.register_server(_cfgI26d)
-_instI26d = _Inst26()
-_pi26d.server_manager._servers["IMG"] = _instI26d
-assert _run26(_pi26d._relay_to_minecraft(
-    _Ev26(images=[_Img26(url="https://qpic.cn/d.png")]),
-    "umo:GroupMessage:9", "", [_Img26(url="https://qpic.cn/d.png")])) is False
-assert _instI26d.client.sent == [], "配置转发前缀后裸图片不得转发"
-
-# d5) 图片无公开 URL（base64 且注册失败）→ 跳过图片，文本仍转发
-_img_b64 = _Img26(url="", file="base64://aGVsbG8=")
-_pi26e = _P26(_Ctx26(), {})
-_pi26e.message_bridge.register_server(_cfgI26)
-_instI26e = _Inst26()
-_pi26e.server_manager._servers["IMG"] = _instI26e
-assert _run26(_pi26e._relay_to_minecraft(
-    _Ev26(text="带图消息", images=[_img_b64]), "umo:GroupMessage:9",
-    "带图消息", [_img_b64])) is True
-assert _instI26e.client.sent == [
-    ("[QQ]群友A: 带图消息", "white"),
-], "base64 图片无法访问时应跳过图片、保留文本"
-
-# d6) _extract_images 只挑图片段，忽略文本
-_ev_mixed = _Ev26(text="x", images=[_Img26(url="https://a/b.png"), "not-image"])
-assert len(_P26._extract_images(_ev_mixed)) == 1
-
-# d7) schema 守卫：新配置项在 message 分组内、默认值 = 关闭/图片，hint 提到 ChatImage
+# (a) 图片转发相关实现、常量、配置字段与 schema 必须已移除
+import astrbot_plugin_minecraft_queqiao_next.services.message_bridge as _mbr26
+import astrbot_plugin_minecraft_queqiao_next.core.constants as _const26
+for _gone26 in ("build_chatimage_code", "resolve_image_url",
+                "extract_image_refs", "strip_image_refs",
+                "download_image_bytes", "file_uri_to_local_path"):
+    assert not hasattr(_mbr26, _gone26), f"图片转发实现 {_gone26} 应已移除"
+for _gone26 in ("DEFAULT_CHATIMAGE_NAME", "MAX_IMAGE_DOWNLOAD_BYTES",
+                "IMAGE_DOWNLOAD_TIMEOUT"):
+    assert not hasattr(_const26, _gone26), f"图片转发常量 {_gone26} 应已移除"
+_cfg26 = SC.from_dict({})
+for _gone26 in ("forward_image_to_mc", "chatimage_name", "forward_image_from_mc"):
+    assert not hasattr(_cfg26, _gone26), f"图片转发配置字段 {_gone26} 应已移除"
 _sh26 = json.loads(_pathlib.Path(__file__).with_name("_conf_schema.json")
                    .read_text(encoding="utf-8"))
 _mi26 = _sh26["mc_servers"]["templates"]["server"]["items"]["message"]["items"]
-assert "forward_image_to_mc" in _mi26 and "chatimage_name" in _mi26
-assert _mi26["forward_image_to_mc"]["default"] is False
-assert _mi26["chatimage_name"]["default"] == "图片"
-assert "ChatImage" in _mi26["forward_image_to_mc"]["hint"], \
-    "forward_image_to_mc 的 hint 必须说明依赖 ChatImage 模组"
-_mk26 = list(_mi26.keys())
-assert "mark_emoji_id" not in _mi26, "回执表情 ID 配置已移除"
-assert _mk26.index("forward_image_to_mc") == _mk26.index("mark_option") + 1, \
-    f"forward_image_to_mc 必须紧跟 mark_option，实际顺序: {_mk26}"
-assert _mk26.index("chatimage_name") == _mk26.index("forward_image_to_mc") + 1
-print("OK  CICode 生成 / URL 解析优先级 / 配置解析 / 端到端转发 / 前缀过滤 / schema 同步")
-
-print("\n=== 28. 图片转存服务（内置 HTTP 与第三方图床统一条目列表） ===")
-from astrbot_plugin_minecraft_queqiao_next.services.image_host import (
-    ImageHost as _IH28,
-    guess_image_content_type as _gct28,
-)
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    BuiltinHttpUploader as _BIH28,
-    ImageBedUploader as _IB28,
-    ImageBedUploaderGroup as _IBG28,
-    extract_json_url as _ej28,
-    parse_headers as _ph28,
-    VALID_RESPONSE_KINDS as _KIND28,
-)
-from astrbot_plugin_minecraft_queqiao_next.services.message_bridge import (
-    acquire_image_bytes as _aib28,
-    resolve_image_url as _riu28,
-)
-from astrbot_plugin_minecraft_queqiao_next.core.constants import (
-    DEFAULT_IMAGE_HTTP_HOST as _DHOST28,
-    DEFAULT_IMAGE_HTTP_PORT as _DPORT28,
-    IMAGE_HOST_MAX_IMAGES as _MAX28,
-    IMAGE_HOST_TTL as _TTL28,
-)
-from astrbot_plugin_minecraft_queqiao_next.main import (
-    MinecraftQueQiaoPlugin as _P28,
-    TEMPLATE_KEY_BUILTIN_HTTP as _TK28,
-)
-
-# (a) MIME 猜测（按魔数）
-assert _gct28(b"\x89PNG\r\n\x1a\n...") == "image/png"
-assert _gct28(b"\xff\xd8\xff\xe0...") == "image/jpeg"
-assert _gct28(b"GIF89a...") == "image/gif"
-assert _gct28(b"RIFF\x00\x00\x00\x00WEBP") == "image/webp"
-assert _gct28(b"BM\x00\x00") == "image/bmp"
-assert _gct28(b"unknown-bytes") == "application/octet-stream"
-assert _TTL28 >= 300 and _MAX28 >= 100, "缓存 TTL 与上限常量应合理"
-
-# (b) register / enabled 语义
-_host28 = _IH28()
-assert _host28.enabled is False
-assert _host28.register(b"x") is None, "未启用时不得登记"
-_host28.base_url = "http://1.2.3.4:8765"
-assert _host28.enabled is True
-_u28 = _host28.register(b"data")
-assert _u28 and _u28.startswith("http://1.2.3.4:8765/img/"), _u28
-assert _host28.register(b"") is None
-assert len(_host28._images) == 1
-_token28 = _u28.rsplit("/", 1)[1]
-assert _host28._images[_token28][1] == b"data", "登记的字节必须可被原样取回"
-_time28 = _host28._images[_token28][0]
-assert isinstance(_time28, float)
-
-# (c) 图片字节获取：有 convert_to_file_path 时读出字节；缺失时返回 None
-class _NoBytes28:
-    """完全没有字节来源的组件。"""
-class _ImgBytes28(Image):
-    def __init__(self, data=b"\x89PNG\r\n\x1a\nfake", file="base64://aGVsbG8="):
-        super().__init__(file=file, url="")
-        self.data = data
-        self._path = None
-    async def convert_to_file_path(self):
-        if self._path is None:
-            fd, name = tempfile.mkstemp(suffix=".png")
-            os.close(fd)
-            with open(name, "wb") as f:
-                f.write(self.data)
-            self._path = name
-        return self._path
-
-assert asyncio.run(_aib28(_NoBytes28()))[0] is None
-assert asyncio.run(_aib28(_NoBytes28()))[1], "缺失字节来源要有原因"
-_ib28 = _ImgBytes28()
-assert asyncio.run(_aib28(_ib28))[0] == _ib28.data
-assert asyncio.run(_aib28(_ib28))[0] == _ib28.data, "可重复读取（同路径）"
-assert asyncio.run(_aib28(_ib28))[1] == "", "成功时原因应为空"
-
-# (d) resolve 优先级：无公开 URL + 启用内置服务 → 转存并返回 hosted URL
-_b_d28 = _BIH28(base_url="http://192.168.1.5:8765")
-_b_d28._started = True  # 离线自检不真起 aiohttp 监听，直接置位
-_g_d28 = _IBG28(); _g_d28.uploaders = [_b_d28]
-_img_d28 = _ImgBytes28()
-_hosted28 = asyncio.run(_riu28(_img_d28, _g_d28))
-assert _hosted28[0] and _hosted28[0].startswith("http://192.168.1.5:8765/img/"), \
-    _hosted28
-_tok28 = _hosted28[0].rsplit("/", 1)[1]
-assert _b_d28._host._images[_tok28][1] == _img_d28.data, \
-    "hosted URL 对应的缓存字节必须与源图片一致"
-
-# 未启用（分组为空）→ 落到文件服务兜底（桩无 callback_api_base → 抛错 → None）
-assert asyncio.run(_riu28(_ImgBytes28(), _IBG28()))[0] is None
-
-# 带公开 URL 时走直连，不占用内置服务缓存
-_b_e28 = _BIH28(base_url="http://x:1"); _b_e28._started = True
-_g_e28 = _IBG28(); _g_e28.uploaders = [_b_e28]
-assert asyncio.run(_riu28(Image(url="https://qpic.cn/a.png"), _g_e28))[0] \
-    == "https://qpic.cn/a.png"
-assert _b_e28._host._images == {}, "公开 URL 不应被转存"
-
-# 启用了内置服务但拿不到字节（convert 抛错）→ None
-class _BadBytes28(Image):
-    async def convert_to_file_path(self):
-        raise RuntimeError("boom")
-_bad28 = asyncio.run(_riu28(_BadBytes28(file="base64://x"), _g_d28))
-assert _bad28[0] is None
-assert "convert_to_file_path" in _bad28[1], "失败原因应反映字节获取失败: " + _bad28[1]
-
-# (e) 根级配置默认值与 hint（conf 模板 ↔ 代码兜底值一致）
-_sh28 = json.loads(_pathlib.Path(__file__).with_name("_conf_schema.json")
-                   .read_text(encoding="utf-8"))
-assert _sh28["enable_image_upload"]["default"] is False
-assert _sh28["image_upload_services"]["type"] == "template_list"
-for _k28 in ("enable_image_upload", "image_upload_timeout",
-             "image_upload_services"):
-    assert _k28 in _sh28, f"根级配置缺少 {_k28}"
-assert "玩家" in _sh28["enable_image_upload"]["hint"], \
-    "enable_image_upload 的 hint 必须说明玩家可达性前提"
-assert _sh28["enable_image_upload"]["hint"], "开关的 hint 不应为空"
-# 图床：默认不加载任何条目；预配置图床只作为「添加条目」的模板
-# （内置图片 HTTP 服务 / 自定义图床 各自在前）
-_bsrv28 = _sh28["image_upload_services"]
-assert _bsrv28["default"] == [], "图床默认不加载任何条目，由用户按模板添加"
-_tpls28 = _bsrv28["templates"]
-assert list(_tpls28)[0] == "builtin_http", "模板列表最上方应是「内置图片HTTP服务」"
-assert list(_tpls28)[1] == "custom", "第二个应是「自定义图床」"
-# 内置条目不占第三方额度，但代价是 AstrBot 必须能被玩家客户端访问到——
-# 这是它和第三方图床最关键的区别，必须在模板 hint 里讲明
-assert "公网" in _tpls28["builtin_http"]["hint"], \
-    "内置条目 hint 应提示需要公网可达地址"
-# 只保留实测可用的图床（2026-10-19 在本机复查）：
-# - 可用：imglink / img402 / pngurl（匿名直传）、anyapi（补文件 MIME 后可用）
-# - 需 token：see / imgbb
-# - 已移除：catbox（请求被重置）、litterbox（BunkerWeb WAF 403）、
-#   imgloc（api.imgse.com DNS 失效）、xinyew / xunjinlu（宝塔 WAF 拦截）；
-#   picui（只输出 webp）、以及更早的 0x0 / tutu / imgur / postimages 等
-assert set(_tpls28) == {
-    "builtin_http", "custom", "imglink", "img402", "pngurl",
-    "anyapi", "see", "imgbb",
-}, \
-    f"图床模板应只保留实测可用者，实际 {list(_tpls28)}"
-assert "picui" not in _tpls28, \
-    "picui 只输出 webp（ChatImage 显示不出来），不应再提供模板"
-# hint 只讲两件事：如何添加 + 失败自动切换下一个
-assert "添加条目" in _bsrv28["hint"] and "下一个" in _bsrv28["hint"], \
-    "hint 应说明添加方式与失败自动切换下一个图床"
-# 备注统一紧凑格式（地区词：是否需 token，大小限制），不得出现
-# 「以站点为准」这类无定数表述，也不得在备注里提请求头（预填进字段即可）
-for _hk28 in _tpls28:
-    _hint28 = _tpls28[_hk28]["hint"]
-    assert "：" in _hint28, f"模板 {_hk28} 的 hint 应含冒号分隔地区与说明"
-    assert "以站点为准" not in _hint28, \
-        f"模板 {_hk28} 的 hint 不应写「以站点为准」这类无定数大小"
-    assert "Accept" not in _hint28 and "请求头" not in _hint28, \
-        f"模板 {_hk28} 的 hint 不应提及请求头（预填进字段即可）"
-_BASE_FIELDS28 = {"enabled", "name", "upload_url", "token", "response"}
-# 只在「需要」的模板上加扩展字段：file_field 仅字段名非 file；headers 仅
-# 需要额外请求头的模板（自定义 + pngurl 必带 Accept）；form_fields 仅自定义
-_TPL_FIELDS28 = {
-    # 内置条目不需要上传接口，自带 host/port/base_url 三项
-    "builtin_http": {"enabled", "name", "host", "port", "base_url"},
-    "custom": _BASE_FIELDS28 | {"file_field", "headers", "form_fields"},
-    # imglink：默认 file 字段、无额外请求头与表单字段
-    "imglink": _BASE_FIELDS28,
-    "img402": _BASE_FIELDS28 | {"file_field"},
-    "pngurl": _BASE_FIELDS28 | {"headers"},
-    # see：S.EE 用 Authorization 直传 key（不带 Bearer），不走 token 字段，
-    # 改用 headers 配 Authorization；文件字段名是 smfile
-    "see": _BASE_FIELDS28 - {"token"} | {"file_field", "headers"},
-    "imgbb": _BASE_FIELDS28 | {"file_field"},
-    # anyapi：游客免 token，默认 file 字段，无额外请求头
-    "anyapi": _BASE_FIELDS28,
-}
-for _tk28 in _tpls28:
-    _ti28 = _tpls28[_tk28]["items"]
-    assert set(_ti28) == _TPL_FIELDS28[_tk28], \
-        f"模板 {_tk28} 字段集应为 {sorted(_TPL_FIELDS28[_tk28])}，实际 {sorted(_ti28)}"
-    if _tk28 != "builtin_http":
-        assert _ti28["response"]["default"], f"模板 {_tk28} 应预填 response"
-    if "file_field" in _ti28:
-        assert _ti28["file_field"]["default"], \
-            f"模板 {_tk28} 的 file_field 应有默认值"
-    if "headers" in _ti28:
-        assert "headers" in _ti28 and isinstance(_ti28["headers"]["default"], str), \
-            f"模板 {_tk28} 的 headers 应为字符串配置"
-    if "form_fields" in _ti28:
-        assert isinstance(_ti28["form_fields"]["default"], str), \
-            f"模板 {_tk28} 的 form_fields 应为字符串配置"
-    if _tk28 not in ("custom", "builtin_http"):
-        assert _ti28["upload_url"]["default"], \
-            f"预配置模板 {_tk28} 应预填 upload_url"
-assert _tpls28["custom"]["items"]["upload_url"]["default"] == ""
-assert _tpls28["custom"]["items"]["file_field"]["default"] == "file"
-assert _tpls28["custom"]["items"]["headers"]["default"] == ""
-assert _tpls28["custom"]["items"]["form_fields"]["default"] == ""
-assert _tpls28["builtin_http"]["items"]["base_url"]["default"] == ""
-assert "玩家" in _tpls28["builtin_http"]["items"]["base_url"]["hint"], \
-    "内置服务 base_url 的 hint 必须说明玩家可达性前提"
-# 预填校验：接口、响应方式与字段名不同的图床必须带对 file_field
-assert _tpls28["imglink"]["items"]["upload_url"]["default"] == \
-    "https://imglink.cc/api/upload"
-assert _tpls28["imglink"]["items"]["response"]["default"] == "json"
-assert _tpls28["imglink"]["items"]["name"]["default"] == "imglink"
-assert _tpls28["imglink"]["items"]["token"]["default"] == "", \
-    "imglink 匿名上传，token 默认应留空"
-assert "file_field" not in _tpls28["imglink"]["items"], \
-    "imglink 用默认 file 字段，无需展示 file_field"
-assert _tpls28["img402"]["items"]["upload_url"]["default"] == \
-    "https://img402.dev/api/free"
-assert _tpls28["img402"]["items"]["file_field"]["default"] == "image"
-assert _tpls28["img402"]["items"]["response"]["default"] == "json"
-# pngurl（原 pngcdn.cn 迁移）：接口、json 解析与 Accept 请求头必须预填，
-# 访客上传可用所以 token 留空；但访客有频率限制，hint 里必须写明
-assert _tpls28["pngurl"]["items"]["upload_url"]["default"] == \
-    "https://pngurl.com/api/v1/upload"
-assert _tpls28["pngurl"]["items"]["response"]["default"] == "json"
-assert _tpls28["pngurl"]["items"]["headers"]["default"] == \
-    "Accept: application/json", "pngurl 必须预填 Accept 请求头"
-assert _tpls28["pngurl"]["items"]["token"]["default"] == "", \
-    "pngurl 访客上传可用，token 默认应留空"
-assert "频率" in _tpls28["pngurl"]["hint"] or "频率" in \
-    _tpls28["pngurl"]["items"]["token"]["hint"], \
-    "pngurl 访客上传有频率限制，hint 必须写明"
-assert "file_field" not in _tpls28["pngurl"]["items"], \
-    "pngurl 用默认 file 字段，无需展示 file_field"
-# 不需要额外请求头的模板不应展示 headers 字段
-for _hk28 in ("img402", "imgbb", "imglink", "anyapi"):
-    assert "headers" not in _tpls28[_hk28]["items"], \
-        f"模板 {_hk28} 不需要额外请求头，不应展示 headers 字段"
-# 不需要额外普通表单字段的模板不应展示 form_fields 字段（只有自定义模板
-# 保留它以便自由接入任意图床）
-for _hk28 in _tpls28:
-    if _hk28 == "custom":
-        continue
-    assert "form_fields" not in _tpls28[_hk28]["items"], \
-        f"模板 {_hk28} 不需要额外表单字段，不应展示 form_fields 字段"
-# 走 headers 配 Authorization 的模板不应展示 token 字段（token 会自动加 Bearer 前缀，
-# 与这些图床的鉴权格式不兼容）
-for _tk28 in ("see",):
-    assert "token" not in _tpls28[_tk28]["items"], \
-        f"模板 {_tk28} 用 headers 直传 key，不应展示 token 字段"
-# 新模板预填校验
-assert _tpls28["see"]["items"]["upload_url"]["default"] == \
-    "https://s.ee/api/v1/file/upload"
-assert _tpls28["see"]["items"]["response"]["default"] == "json"
-assert _tpls28["see"]["items"]["file_field"]["default"] == "smfile", \
-    "S.EE 文件字段名是 smfile"
-assert _tpls28["see"]["items"]["headers"]["default"].startswith(
-    "Authorization: "), \
-    "S.EE 必须预填 Authorization 请求头前缀，让用户直接填 key"
-assert _tpls28["imgbb"]["items"]["upload_url"]["default"] == \
-    "https://api.imgbb.com/1/upload"
-assert _tpls28["imgbb"]["items"]["response"]["default"] == "json"
-assert _tpls28["imgbb"]["items"]["file_field"]["default"] == "image", \
-    "imgbb 文件字段名是 image"
-assert _tpls28["imgbb"]["items"]["token"]["default"] == ""
-# 已移除的模板不得再出现在前端兜底清单里：前端有 app.js 的键数组与
-# index.html 的静态下拉两处兜底，模板接口拉取失败时都靠它们渲染
-_js28 = (_pathlib.Path(__file__).resolve().parent
-         / "pages" / "dashboard" / "app.js").read_text(encoding="utf-8")
-_jskeys28 = _js28.split("imageBedTemplateKeys = [")[1].split("];")[0]
-_html28 = (_pathlib.Path(__file__).resolve().parent
-           / "pages" / "dashboard" / "index.html").read_text(encoding="utf-8")
-for _dead28 in ("picui", "catbox", "litterbox", "imgloc",
-                "xinyew", "xunjinlu"):
-    assert _dead28 not in _jskeys28, \
-        f"前端兜底模板键列表不应残留已移除模板 {_dead28}"
-    assert f'value="{_dead28}"' not in _html28, \
-        f"静态模板下拉不应残留已移除模板 {_dead28}"
-# 请求头 / 额外表单字段的存储契约：面板按换行保存（后端 splitlines 解析），
-# 读取时兼容旧版面板写下的 `|` 分隔格式
-assert ".join('\\n')" in _js28, \
-    "面板保存请求头/额外表单字段时应按换行拼接（与后端 splitlines 对齐）"
-assert "/[|\\n]/" in _js28, "读取请求头时应兼容旧版 `|` 分隔格式"
-# 表单字段按当前模板声明显示/收集：S.EE 无 token 字段时不得收集 token
-assert "hasField('token')" in _js28 and \
-    "hasField('form_fields')" in _js28, \
-    "面板应按模板字段集显示/收集图床字段"
-# anyapi：游客免 token，默认 file 字段
-assert _tpls28["anyapi"]["items"]["upload_url"]["default"] == \
-    "https://imageproxy.zhongzhuan.chat/api/upload"
-assert _tpls28["anyapi"]["items"]["response"]["default"] == "json"
-assert _tpls28["anyapi"]["items"]["token"]["default"] == "", \
-    "anyapi 游客免 token，token 默认应留空"
-assert "file_field" not in _tpls28["anyapi"]["items"], \
-    "anyapi 用默认 file 字段，无需展示 file_field"
-# imgbb 的 key 走表单字段 key（不是 Bearer），hint 必须说明
-assert "key" in _tpls28["imgbb"]["items"]["token"]["hint"], \
-    "imgbb token hint 应说明以表单字段 key 提交"
-# 新模板 hint 格式：地区词：是否需token，大小限制
-for _hk28 in ("see", "imgbb", "imglink", "pngurl"):
-    _hint28 = _tpls28[_hk28]["hint"]
-    assert "：" in _hint28, f"模板 {_hk28} 的 hint 应含冒号分隔地区与说明"
-    _region28 = _hint28.split("：")[0]
-    assert _region28 in ("国内", "海外"), \
-        f"模板 {_hk28} 的 hint 地区词应为 国内/海外，实际 {_region28}"
-assert "不限定" in _tpls28["custom"]["items"]["upload_url"]["hint"] or \
-    "任意" in _tpls28["custom"]["items"]["upload_url"]["hint"], \
-    "自定义模板的 upload_url hint 应体现不限制服务商"
-
-# (f) 内置图片 HTTP 条目守卫：base_url 为空不启用；启动失败回滚 base_url
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    BuiltinHttpUploader as _BH28,
-)
-from astrbot_plugin_minecraft_queqiao_next.core.constants import (
-    DEFAULT_IMAGE_HTTP_HOST as _DEFH28,
-    DEFAULT_IMAGE_HTTP_PORT as _DEFPORT28,
-)
-class _Host28Stub:
-    def __init__(self):
-        self.base_url = ""; self.started = None
-    async def start(self, host, port):
-        self.started = (host, port)
-    async def stop(self):
-        pass
-
-# base_url 留空 = 条目未配置对外地址：不得占用端口，start 直接跳过
-_bh28a = _BH28(base_url="")
-assert _bh28a.enabled is False, "base_url 为空不得启用"
-_bh28a._host = _Host28Stub()
-asyncio.run(_bh28a.start())
-assert _bh28a._host.started is None, "base_url 为空不得启动监听"
-
-# 配置玩家可达的 base_url → 启用并按 host/port 启动监听，base_url 保留
-_bh28b = _BH28(base_url="http://1.2.3.4:8765")
-_bh28b._host = _Host28Stub()
-asyncio.run(_bh28b.start())
-assert _bh28b._host.started == (_DEFH28, _DEFPORT28), _bh28b._host.started
-assert _bh28b.base_url == "http://1.2.3.4:8765"
-assert _bh28b.display_name.startswith("内置图片HTTP服务")
-assert _BH28(base_url="内置图片HTTP服务", name="我的NAS").display_name == "我的NAS"
-
-# base_url 非 http(s) → 不启用（127.0.0.1 这类地址由用户自行判断是否可用）
-for _bad in ("", "ftp://x:1", "x:1", "      "):
-    assert _BH28(base_url=_bad).enabled is False, f"{_bad!r} 不得启用"
-
-# 启动失败必须回滚 base_url（进而退出上传链），避免误报服务可用
-class _Host28Fail:
-    def __init__(self):
-        self.base_url = ""; self.calls = 0
-    async def start(self, host, port):
-        self.calls += 1
-        raise RuntimeError("port busy")
-    async def stop(self):
-        pass
-_bh28c = _BH28(base_url="http://x:1")
-_bh28c._host = _Host28Fail()
-try:
-    asyncio.run(_bh28c.start())
-except RuntimeError:
-    pass
-else:
-    raise AssertionError("启动失败应向上抛出")
-assert _bh28c.base_url == "" and _bh28c.enabled is False, \
-    "启动失败必须回滚 base_url，避免误报可访问"
-assert _bh28c._host.calls == 1
-
-# upload：未启用 / 未启动 / 启动后登记成功
-assert asyncio.run(_BH28().upload(b"x"))[0] is None, "未启用不得发起上传"
-assert asyncio.run(_bh28b.upload(b""))[0] is None, "空数据不得上传"
-_bh28d = _BH28(base_url="http://x:1")
-_bh28d._host = _Host28Stub()
-assert asyncio.run(_bh28d.upload(b"x"))[1].startswith("监听未启动"), \
-    "监听未启动时不得调用登记"
-print("OK  MIME 猜测 / 登记与缓存 / 字节获取 / resolve 优先级 / 内置服务生命周期")
-
-# (g) 通用图床方案：不限服务商 / enabled 语义 / 多条目接线 / resolve 联动
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    ImageBedUploader as _IB28,
-    ImageBedUploaderGroup as _IBG28,
-    UPLOAD_TIMEOUT as _UT28,
-    extract_json_url as _ej28,
-    parse_headers as _ph28,
-    parse_form_fields as _pff28,
-    VALID_RESPONSE_KINDS as _KIND28,
-)
-assert _IB28().enabled is False, "upload_url 为空 = 关闭"
-assert _IB28("http://x/u").enabled and _IB28("https://x/u", response="json").enabled
-assert _IB28("https://x/u", response="bad").enabled is False, \
-    "不支持的解析方式 = 关闭"
-assert _IB28("ftp://x/u").enabled is False, "非 http(s) 地址 = 关闭"
-assert _IB28("  https://x/u  ").enabled, "upload_url 应去除首尾空白"
-assert _IB28("https://x/u").display_name == "x", "未命名时用主机名"
-assert _IB28("https://x/u", name="我的图床").display_name == "我的图床"
-assert asyncio.run(_IB28().upload(b"x"))[0] is None, "未启用不得发起上传"
-assert asyncio.run(_IB28("not-a-url").upload(b"x"))[0] is None
-
-# 自定义请求头：行格式 / JSON 格式 / 非法输入
-assert _ph28("") is None and _ph28(None) is None and _ph28("   ") is None
-assert _ph28("Accept: application/json\nX-Api-Key: abc") == {
-    "Accept": "application/json", "X-Api-Key": "abc"}
-assert _ph28('{"Accept": "application/json", "X-Api-Key": "abc"}') == {
-    "Accept": "application/json", "X-Api-Key": "abc"}
-assert _ph28("没有冒号的脏行") is None
-assert _ph28('{"broken json') is None
-assert _ph28('["not", "a", "dict"]') is None
-# 值为空的条目应忽略，避免发出 `Authorization: ` 空值请求头（see 模板预填
-# Authorization 前缀，用户不填 key 时不应发送空头）
-assert _ph28("Authorization: ") is None
-assert _ph28('{"Authorization": ""}') is None
-assert _ph28("Authorization: \nAccept: application/json") == \
-    {"Accept": "application/json"}
-assert _ph28("Authorization: my-key") == {"Authorization": "my-key"}
-# 面板旧版本按 `|` 拼成一行保存，解析必须兼容（新面板改用换行）
-assert _ph28("Accept: application/json|X-Api-Key: abc") == {
-    "Accept": "application/json", "X-Api-Key": "abc"}
-assert _pff28("time: 72h|album: public") == {"time": "72h", "album": "public"}
-_ib28h = _IB28("https://x/u", headers="Accept: application/json")
-assert _ib28h.headers == {"Accept": "application/json"}, _ib28h.headers
-assert _IB28("https://x/u").headers is None, "未配置请求头时为 None"
-
-# 额外表单字段：行格式 / JSON 格式 / 非法输入（与 headers 同一套解析）
-assert _pff28("") is None and _pff28(None) is None and _pff28("   ") is None
-assert _pff28("time: 72h") == {"time": "72h"}
-assert _pff28("time: 12h\nalbum: public") == {"time": "12h", "album": "public"}
-assert _pff28('{"time": "24h", "album": "public"}') == {"time": "24h", "album": "public"}
-assert _pff28("没有冒号的脏行") is None
-assert _pff28('{"broken json') is None
-# 值为空的条目应忽略
-assert _pff28("time: ") is None
-assert _pff28("time: \nalbum: public") == {"album": "public"}
-_ib28f = _IB28("https://x/u", form_fields="time: 72h")
-assert _ib28f.form_fields == {"time": "72h"}, _ib28f.form_fields
-assert _IB28("https://x/u").form_fields is None, "未配置表单字段时为 None"
-
-# 上传超时（秒）：默认 30，可配置，非正数/非法值回落默认值
-assert _UT28 == 30, "默认上传超时应为 30 秒"
-assert _IB28("https://x/u").timeout == 30, "未配置时用默认超时"
-assert _IB28("https://x/u", timeout=60).timeout == 60
-assert _IB28("https://x/u", timeout="45").timeout == 45, \
-    "WebUI 可能把数字存成字符串，需能解析"
-assert _IB28("https://x/u", timeout=0).timeout == 1, "0 非法，回落最小 1 秒"
-assert _IB28("https://x/u", timeout=-5).timeout == 1, "负数非法，回落最小 1 秒"
-assert _IB28("https://x/u", timeout="abc").timeout == 30, \
-    "无法解析的超时值回落默认，不能让上传因配置非法而整体失败"
-assert _IB28("https://x/u", timeout=None).timeout == 30
-assert _IB28("https://x/u", timeout="").timeout == 30
-
-# JSON 响应解析：递归找第一个完整 http(s) URL 字段
-assert _ej28('{"status": true, "data": {"url": "https://img.example/a.png"}}') \
-    == "https://img.example/a.png"
-assert _ej28('{"status": true, "urls": ["https://img.example/a.png", "/b.png"]}') \
-    == "https://img.example/a.png"
-assert _ej28('{"status": false, "msg": "no"}') is None
-assert _ej28("not json") is None
-assert _ej28('{"data": {"path": "/2026/09/a.png", "host": "cdn.example"}}') \
-    is None, "不含完整 http(s) URL 的 JSON 视为失败（取不到链接）"
-# 多 URL 响应（pngurl）：优先取 url 键，不得误取排在其后的 delete_url /
-# thumbnail_url（旧实现的栈弹出是逆序的，会取到最后一个 http 字段）
-_PNGURL_RESP28 = (
-    '{"status": true, "message": "success", "data": {"key": "k1", '
-    '"mimetype": "image/png", '
-    '"url": "https://tg.xmxx.fun/i/k1.png", '
-    '"thumbnail_url": "https://tg.xmxx.fun/t/k1.png", '
-    '"delete_url": "https://pngurl.com/api/v1/images/k1"}}')
-assert _ej28(_PNGURL_RESP28) == "https://tg.xmxx.fun/i/k1.png", \
-    "pngurl 响应应取 data.url，不能取到 delete_url"
-# 无 url 键时按字段顺序取第一个（不是最后一个）
-assert _ej28('{"a": "https://first.example/a.png", '
-             '"b": "https://last.example/b.png"}') == "https://first.example/a.png"
-# 业务失败（HTTP 200 + status:false）应取不到链接，交给上层报失败原因
-assert _ej28('{"status": false, "message": "存储容量不足", "data": null}') is None
-assert _ej28('{"status": false, "message": "授权失败"}') is None
-# 带垃圾前缀/尾随内容的响应（如 xunjinlu.fun 的 PHP 输出 `}\n?>` 后接 JSON）
-# 应从第一个 `{` 起 lenient 解析，不得因整体 json.loads 失败而取不到链接
-assert _ej28('}\n?>{"success": true, "url": "https://521.im/x.png"}') == \
-    "https://521.im/x.png", "应忽略 PHP 垃圾前缀解析 JSON"
-assert _ej28('{"success": true, "url": "https://521.im/x.png"} trailing') == \
-    "https://521.im/x.png", "应忽略 JSON 后的尾随内容"
-assert _ej28('error: not json at all') is None
-assert _ej28('}\n?>{"success": false, "message": "文件大小超过限制"}') is None, \
-    "垃圾前缀后的业务失败 JSON 仍应视为取不到链接"
-
-# 条目分组：按顺序逐个尝试，任一成功即返回；全部失败聚合原因
-class _Up28:
-    """可注入结果的图床桩（离线不联网），模拟 (url, 失败原因) 返回。"""
-    display_name = "桩图床"
-    def __init__(self, result=None, enabled=True):
-        self.enabled = enabled; self.result = result; self.calls = []
-    async def upload(self, data):
-        self.calls.append(data)
-        if self.result:
-            return self.result, ""
-        return None, "boom"
-
-_up28 = _Up28("https://img.example/x.png")
-_gup28 = _IBG28(); _gup28.uploaders = [_up28]
-_r28g = asyncio.run(_riu28(_ImgBytes28(), _gup28))
-assert _r28g[0] == "https://img.example/x.png"
-assert _up28.calls and _up28.calls[0] == _ib28.data, \
-    "uploader 应收到与内置服务相同的图片字节"
-
-# 上传失败 → 继续落文件服务兜底 → 桩抛错 → None + 原因含条目名与具体错误
-_up28b = _Up28(None)
-_gup28b = _IBG28(); _gup28b.uploaders = [_up28b]
-_r28h = asyncio.run(_riu28(_ImgBytes28(), _gup28b))
-assert _r28h[0] is None and "图片转存失败" in _r28h[1] and "boom" in _r28h[1], \
-    _r28h[1]
-
-# 全部条目未启用：分组不进上传分支（calls 保持为空）
-_up28c = _Up28("https://nope")
-_up28c.enabled = False
-_gup28c = _IBG28(); _gup28c.uploaders = [_up28c]
-asyncio.run(_riu28(_ImgBytes28(), _gup28c))
-assert _up28c.calls == []
-
-# 分组：逐个尝试，任一成功即返回；全失败时按「条目名: 原因」聚合
-_g28 = _IBG28()
-_g28.uploaders = [_Up28(None), _Up28("https://ok.example/a.png")]
-_url28, _err28 = asyncio.run(_g28.upload(b"x"))
-assert _url28 == "https://ok.example/a.png" and _err28 == "", \
-    "前一个失败后应继续尝试下一个"
-_g28b = _IBG28()
-_g28b.uploaders = [_Up28(None), _Up28(None)]
-_url28, _err28 = asyncio.run(_g28b.upload(b"x"))
-assert _url28 is None and "boom" in _err28, \
-    "全失败时原因应按条目聚合: " + _err28
-
-# _setup_image_services 接线：总开关 + 条目列表（与 mc_servers 同款添加方式）
-# 离线自检不真起 aiohttp 监听，把分组的生命周期方法换成空操作
-async def _start_builtin_noop_28():
-    return 0
-def _mk_p28(conf):
-    p = _P28(_Ctx26(), conf)
-    p.image_bed.start_builtin = _start_builtin_noop_28
-    return p
-
-_bi28 = {"__template_key": _TK28, "enabled": True, "name": "本机",
-         "host": "127.0.0.1", "port": "8808", "base_url": "http://1.2.3.4:8765"}
-_beds28 = [
-    _bi28,
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "catbox", "upload_url": "https://catbox.moe/user/api.php",
-     "token": "", "response": "text"},
-    {"__template_key": _TK28, "enabled": False,
-     "name": "关掉的内置", "host": "0.0.0.0", "port": 8766,
-     "base_url": "http://1.2.3.5:8766"},
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "imgloc", "upload_url": "https://api.imgse.com/1/upload",
-     "token": "tk", "response": "json"},
-]
-_p28e = _mk_p28({"enable_image_upload": True, "image_upload_services": _beds28})
-asyncio.run(_p28e._setup_image_services())
-assert _p28e.image_bed.enabled
-assert _p28e.image_bed.service_names == "本机, catbox, imgloc", \
-    "关闭的条目不应计入: " + _p28e.image_bed.service_names
-assert isinstance(_p28e.image_bed.uploaders[0], _BIH28) and \
-    isinstance(_p28e.image_bed.uploaders[1], _IB28) and \
-    isinstance(_p28e.image_bed.uploaders[2], _IB28), \
-    "内置与第三方条目须按列表顺序混排且类型正确"
-_bi_got = _p28e.image_bed.uploaders[0]
-assert _bi_got.name == "本机" and _bi_got.host == "127.0.0.1" and \
-    _bi_got.port == 8808 and _bi_got.base_url == "http://1.2.3.4:8765", \
-    f"内置条目字段须按配置解析: {(_bi_got.name, _bi_got.host, _bi_got.port, _bi_got.base_url)}"
-assert len(_p28e.image_bed.builtin_uploaders()) == 1, \
-    "启用的内置条目应只有 1 个（关闭的不计入）"
-assert _p28e.image_bed.uploaders[2].response == "json"
-assert _p28e.image_bed.uploaders[2].token == "tk"
-
-# 上传超时：根级 image_upload_timeout 全局注入第三方图床条目
-# （_p28e 未配置该项 → 所有图床条目回落默认 30 秒）
-for u in _p28e.image_bed.uploaders:
-    if isinstance(u, _IB28):
-        assert u.timeout == 30, \
-            f"未配置超时时应回落默认值，实际 {u.timeout}"
-_p28to = _mk_p28({"enable_image_upload": True, "image_upload_timeout": 60,
-                  "image_upload_services": [
-                      {"__template_key": "image_bed", "enabled": True,
-                       "upload_url": "https://catbox.moe/user/api.php",
-                       "response": "text"},
-                      {"__template_key": "image_bed", "enabled": True,
-                       "upload_url": "https://api.imgse.com/1/upload",
-                       "response": "json", "token": "tk"},
-                  ]})
-asyncio.run(_p28to._setup_image_services())
-assert [u.timeout for u in _p28to.image_bed.uploaders] == [60, 60], \
-    "超时应注入到列表里的每一个第三方图床条目"
-# WebUI 存成字符串、以及非法值（0 / 负数 / 无法解析）的防御式收敛
-for conf_val, want in (("45", 45), (0, 1), (-5, 1), ("abc", 30), (None, 30)):
-    _p28tc = _mk_p28({"enable_image_upload": True,
-                      "image_upload_timeout": conf_val,
-                      "image_upload_services": [
-                          {"__template_key": "image_bed", "enabled": True,
-                           "upload_url": "https://catbox.moe/user/api.php",
-                           "response": "text"}]})
-    asyncio.run(_p28tc._setup_image_services())
-    got = _p28tc.image_bed.uploaders[0].timeout
-    assert got == want, f"image_upload_timeout={conf_val!r} 应为 {want}，实际 {got}"
-# 内置条目不受影响（本地上机，不发起外网请求）
-assert all(not hasattr(u, "timeout") for u in _p28e.image_bed.builtin_uploaders()) \
-    or _p28e.image_bed.builtin_uploaders()[0].timeout == 30, \
-    "内置条目不需要外网上传超时"
-
-# schema：image_upload_timeout 应紧挨在 enable_image_upload 与 image_upload_services 之间
-_sh_keys28 = list(_sh28.keys())
-_i28a, _i28b, _i28c = (
-    _sh_keys28.index("enable_image_upload"),
-    _sh_keys28.index("image_upload_timeout"),
-    _sh_keys28.index("image_upload_services"),
-)
-assert _i28a + 1 == _i28b == _i28c - 1, \
-    f"image_upload_timeout 应位于两个配置之间，实际顺序 {_sh_keys28}"
-_to_schema28 = _sh28["image_upload_timeout"]
-assert _to_schema28["type"] == "int" and _to_schema28["default"] == 30
-assert "30 秒" in _to_schema28["hint"], \
-    "超时 hint 应写出默认值，便于用户判断"
-assert "调太大" in _to_schema28["hint"], \
-    "超时 hint 应说明调太大的代价（降级到下一个图床会变慢）"
-
-# 总开关关闭 → 即使有条目也不启用（也不启动任何监听）
-_p28h = _mk_p28({"enable_image_upload": False, "image_upload_services": _beds28})
-asyncio.run(_p28h._setup_image_services())
-assert _p28h.image_bed.enabled is False and _p28h.image_bed.uploaders == []
-
-# 条目 upload_url 非法 → 告警忽略，其余继续；自定义图床可自由接入
-_p28i = _mk_p28({"enable_image_upload": True, "image_upload_services": [
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "坏的", "upload_url": "bad-url"},
-    {"__template_key": "builtin_http", "enabled": True,
-     "name": "缺 base_url 的内置", "host": "0.0.0.0", "port": 8766},
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "我的NAS", "upload_url": "http://nas.lan:7791/api/v1/upload",
-     "token": "abc", "response": "json"},
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "img402", "upload_url": "https://img402.dev/api/free",
-     "file_field": "image", "response": "json"},
-    {"__template_key": "image_bed", "enabled": True,
-     "name": "自建兰空", "upload_url": "http://lan.lan:8080/api/v1/upload",
-     "response": "json", "headers": "Accept: application/json",
-     "form_fields": "album: public"},
-]})
-asyncio.run(_p28i._setup_image_services())
-assert [u.display_name for u in _p28i.image_bed.uploaders] == \
-    ["我的NAS", "img402", "自建兰空"], \
-    "非法条目应被忽略且不影响其他条目；任意地址均可自由接入"
-assert _p28i.image_bed.uploaders[0].token == "abc"
-assert _p28i.image_bed.uploaders[1].file_field == "image", \
-    "file_field 应按条目配置传递（img402 这类字段名非 file 的图床）"
-assert _p28i.image_bed.uploaders[2].headers == {"Accept": "application/json"}, \
-    "headers 应按条目配置解析并传递（自定义图床按需附加请求头）"
-assert _p28i.image_bed.uploaders[2].form_fields == {"album": "public"}, \
-    "form_fields 应按条目配置解析并传递"
-assert _IB28().file_field == "file", "file_field 默认应为 file"
-assert "text" in _KIND28 and "json" in _KIND28
-
-# __template_key 缺失时按字段特征兜底识别：base_url → 内置条目，upload_url → 图床
-_p28j = _mk_p28({"enable_image_upload": True, "image_upload_services": [
-    {"enabled": True, "host": "0.0.0.0", "port": 8765,
-     "base_url": "http://lan.lan:8765"},
-    {"enabled": True, "upload_url": "https://catbox.moe/user/api.php",
-     "response": "text"},
-]})
-asyncio.run(_p28j._setup_image_services())
-assert len(_p28j.image_bed.uploaders) == 2, _p28j.image_bed.service_names
-assert isinstance(_p28j.image_bed.uploaders[0], _BIH28) and \
-    isinstance(_p28j.image_bed.uploaders[1], _IB28), \
-    "无 __template_key 时应按字段特征区分内置条目与图床条目"
-# status_text：排障日志需一眼看出两类兜底各自的状态
-assert "内置服务=开" in _p28j.image_bed.status_text and \
-    "图床=开" in _p28j.image_bed.status_text, _p28j.image_bed.status_text
-_p28k = _mk_p28({"enable_image_upload": True, "image_upload_services": []})
-asyncio.run(_p28k._setup_image_services())
-assert _p28k.image_bed.status_text == "内置服务=关(空)；图床=关(空)", \
-    _p28k.image_bed.status_text
-# (h) multipart 报文构造：文件字段名 / catbox 兼容 / 额外表单字段 / token
-class _FormCap:
-    """捕获 FormData.add_field 调用与顺序的桩（离线不联网）。"""
-    def __init__(self):
-        self.fields = []
-        self.calls = []  # (键, 值, 关键字参数)：兼顾文件名 / Content-Type 断言
-    def add_field(self, key, value, *a, **kw):
-        self.fields.append((key, value))
-        self.calls.append((key, value, kw))
-class _RespCap:
-    def __init__(self, status, text):
-        self.status = status
-        self._text = text
-    async def text(self):
-        return self._text
-class _PostCap:
-    def __init__(self, resp):
-        self._resp = resp
-    async def __aenter__(self):
-        return self._resp
-    async def __aexit__(self, *a):
-        return False
-class _SessCap:
-    def __init__(self):
-        self.post_args = None
-    async def __aenter__(self):
-        return self
-    async def __aexit__(self, *a):
-        return False
-    def post(self, url, data=None, headers=None):
-        self.post_args = (url, data, headers)
-        return _PostCap(_RespCap(200, "https://img.example/x.png"))
-
-# 离线环境无 aiohttp，按 _upload 的真实用法建最小桩模块
-_ai28 = types.ModuleType("aiohttp")
-sys.modules["aiohttp"] = _ai28
-
-async def _cap28(up):
-    """用桩会话跑一次真实上传路径，返回 (请求 URL, 表单桩, 请求头)。"""
-    _sess = _SessCap()
-    sys.modules["aiohttp"].ClientSession = lambda timeout=None: _sess
-    sys.modules["aiohttp"].ClientTimeout = lambda total=None: total
-    sys.modules["aiohttp"].FormData = _FormCap
-    _url, _err = await up.upload(b"pngbytes")
-    assert _url == "https://img.example/x.png", f"桩上传应成功: {_err}"
-    _u, _data, _hdrs = _sess.post_args
-    assert _u == up.upload_url
-    assert isinstance(_data, _FormCap)
-    return _data, _hdrs
-
-async def _cap28_bytes(up, raw):
-    """同 _cap28，但上传指定字节（用于核对文件名后缀与 Content-Type）。"""
-    _sess = _SessCap()
-    sys.modules["aiohttp"].ClientSession = lambda timeout=None: _sess
-    sys.modules["aiohttp"].ClientTimeout = lambda total=None: total
-    sys.modules["aiohttp"].FormData = _FormCap
-    _url, _err = await up.upload(raw)
-    assert _url == "https://img.example/x.png", f"桩上传应成功: {_err}"
-    _u, _data, _hdrs = _sess.post_args
-    return _data, _hdrs
-
-# 普通图床：文件字段为 file，不附带 catbox 专有字段，无 token 不发请求头
-_data, _hdrs = asyncio.run(_cap28(_IB28("https://x/u", file_field="file")))
-assert _data.fields[0] == ("file", b"pngbytes"), _data.fields
-assert "reqtype" not in [k for k, _ in _data.fields], "非 catbox 不得附带 reqtype"
-assert _hdrs is None, "无 token / 无 headers 时不应发送请求头"
-
-# 自定义文件字段名（img402）
-_data, _ = asyncio.run(_cap28(_IB28("https://img402.dev/api/free", file_field="image")))
-assert _data.fields[0] == ("image", b"pngbytes"), _data.fields
-
-# catbox：强制 fileToUpload + reqtype=fileupload
-_data, _ = asyncio.run(_cap28(_IB28("https://catbox.moe/user/api.php")))
-assert _data.fields[0] == ("fileToUpload", b"pngbytes"), _data.fields
-assert ("reqtype", "fileupload") in _data.fields, _data.fields
-
-# litterbox：catbox 兼容 + form_fields 的 time=72h 必须一并发送
-_data, _ = asyncio.run(_cap28(_IB28(
-    "https://litterbox.catbox.moe/resources/internals/api.php",
-    file_field="fileToUpload", form_fields="time: 72h")))
-assert _data.fields[0] == ("fileToUpload", b"pngbytes"), _data.fields
-assert ("reqtype", "fileupload") in _data.fields, _data.fields
-assert ("time", "72h") in _data.fields, \
-    f"litterbox 必须附带 time=72h（漏填服务端 500），实际 {_data.fields}"
-
-# token：同时写入 Authorization 请求头与 token 表单字段
-_data, _hdrs = asyncio.run(_cap28(_IB28("https://x/u", token="tk-1")))
-assert _hdrs["Authorization"] == "Bearer tk-1", _hdrs
-assert ("token", "tk-1") in _data.fields, _data.fields
-
-# 文件段必须带真实图片 MIME 与对应后缀：实测 anyapi 会以
-# application/octet-stream 为由拒收，imglink 会校验「内容与扩展名不符」
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    TEST_IMAGE_PNG as _PNG28,
-)
-_data, _ = asyncio.run(_cap28_bytes(_IB28("https://x/u"), _PNG28))
-assert _data.calls[0][1] == _PNG28, "文件字段必须带真实图片字节"
-assert _data.calls[0][2].get("content_type") == "image/png", _data.calls[0][2]
-assert str(_data.calls[0][2].get("filename", "")).endswith(".png"), \
-    _data.calls[0][2]
-_DATA_WEBP28 = b"RIFF\x00\x00\x00\x00WEBP\x00\x00\x00\x00"
-_data, _ = asyncio.run(_cap28_bytes(_IB28("https://x/u"), _DATA_WEBP28))
-assert _data.calls[0][2].get("content_type") == "image/webp", _data.calls[0][2]
-assert str(_data.calls[0][2].get("filename", "")).endswith(".webp"), \
-    "webp 字节必须用 .webp 后缀，否则 imglink 会报「内容与扩展名不符」"
-# 识别不出格式时回落后缀与 MIME（不能变成空后缀或 .bin）
-_data, _ = asyncio.run(_cap28_bytes(_IB28("https://x/u"), b"pngbytes"))
-assert str(_data.calls[0][2].get("filename", "")).endswith(".png"), \
-    _data.calls[0][2]
-assert _data.calls[0][2].get("content_type") == "application/octet-stream", \
-    _data.calls[0][2]
-
-# imgbb：token 以表单字段 key 提交，不发 Bearer（imgbb 不认这种鉴权）
-_data, _hdrs = asyncio.run(_cap28(_IB28(
-    "https://api.imgbb.com/1/upload", token="k-1",
-    file_field="image", response="text")))
-assert ("key", "k-1") in _data.fields, _data.fields
-assert ("token", "k-1") not in _data.fields, _data.fields
-assert not _hdrs or "Authorization" not in _hdrs, _hdrs
-
-# headers 与 token 可共存，且互不覆盖
-_data, _hdrs = asyncio.run(_cap28(
-    _IB28("https://x/u", token="tk-1", headers="Accept: application/json")))
-assert _hdrs == {"Accept": "application/json", "Authorization": "Bearer tk-1"}, \
-    _hdrs
-
-# form_fields 不得覆盖文件字段本身（文件字段先添加）
-_data, _ = asyncio.run(_cap28(_IB28("https://x/u", form_fields="file: override")))
-assert _data.fields[0] == ("file", b"pngbytes"), \
-    f"文件字段必须最先添加且不被 form_fields 覆盖，实际 {_data.fields[0]}"
-
-# HTTP >= 400 视为上传失败（url 为 None，原因含状态码）
-class _SessCap403(_SessCap):
-    def post(self, url, data=None, headers=None):
-        self.post_args = (url, data, None)
-        return _PostCap(_RespCap(403, "Forbidden"))
-async def _cap403(up):
-    _sess = _SessCap403()
-    sys.modules["aiohttp"].ClientSession = lambda timeout=None: _sess
-    sys.modules["aiohttp"].ClientTimeout = lambda total=None: total
-    sys.modules["aiohttp"].FormData = _FormCap
-    return await up.upload(b"x")
-assert asyncio.run(_cap403(_IB28("https://x/u")))[0] is None
-# text 模式收到非链接响应 / json 模式取不到链接：均应判为失败
-class _SessCapText(_SessCap):
-    def __init__(self, text):
-        super().__init__(); self._t = text
-    def post(self, url, data=None, headers=None):
-        self.post_args = (url, data, None)
-        return _PostCap(_RespCap(200, self._t))
-async def _cap_text(up, text):
-    _sess = _SessCapText(text)
-    sys.modules["aiohttp"].ClientSession = lambda timeout=None: _sess
-    sys.modules["aiohttp"].ClientTimeout = lambda total=None: total
-    sys.modules["aiohttp"].FormData = _FormCap
-    return await up.upload(b"x")
-assert asyncio.run(_cap_text(_IB28("https://x/u"), "不是链接"))[0] is None
-assert asyncio.run(_cap_text(_IB28("https://x/u", response="json"),
-                            '{"status": false}'))[0] is None
-# imglink 真实响应形态：数组包一层，取 images[0].url
-assert asyncio.run(_cap_text(_IB28("https://imglink.cc/api/upload", response="json"),
-                            '{"images": [{"id": "a", '
-                            '"url": "https://imglink.cc/cdn/a.png"}], '
-                            '"album": null}'))[0] == "https://imglink.cc/cdn/a.png"
-
-print("OK  MIME 猜测 / 登记与缓存 / 字节获取 / resolve 优先级 / 图床自由接入 / multipart 报文 / 根级配置守卫")
-
-print("\n=== 29. 游戏内图片转发到外部（forward_image_from_mc） ===")
-from astrbot_plugin_minecraft_queqiao_next.services.message_bridge import (
-    extract_image_refs as _eir29,
-    strip_image_refs as _sir29,
-    file_uri_to_local_path as _furi29,
-    download_image_bytes as _dib29,
-    MessageBridge as _MB29,
-)
-from astrbot_plugin_minecraft_queqiao_next.core.constants import (
-    MAX_IMAGE_DOWNLOAD_BYTES as _MAX29,
-)
-
-# (a) 引用提取：CICode / 裸图片链接 / 去重 / 非图片链接忽略
-_text_a29 = (
-    "看这张 [[CICode,url=https://gchat.qpic.cn/a/b.png,name=图片]] 和 "
-    "https://media.forgecdn.net/avatars/thumbnails/796/977/64/64/638157647329196977.png "
-    "以及普通网页 https://example.com/page"
-)
-assert _eir29(_text_a29) == [
-    "https://gchat.qpic.cn/a/b.png",
-    "https://media.forgecdn.net/avatars/thumbnails/796/977/64/64/638157647329196977.png",
-], _eir29(_text_a29)
-
-# CICode 的 file://（用户线上用例：Windows 路径，反斜杠保留）
-_file_cic29 = r"[[CICode,url=file:///D:\profile\Downloads\9b4ccc48-0e94-44ad-abf3-d3ca0487abe7.jpg]]"
-assert _eir29(_file_cic29) == [
-    r"file:///D:\profile\Downloads\9b4ccc48-0e94-44ad-abf3-d3ca0487abe7.jpg",
-], _eir29(_file_cic29)
-
-# 去重：同一链接出现两次只取一次
-assert _eir29("[[CICode,url=https://a/b.png]] 再看 https://a/b.png") == \
-    ["https://a/b.png"]
-
-# 非图片链接（无图片扩展名）不按图片处理
-assert _eir29("https://example.com/page") == []
-assert _eir29("https://example.com/x.htm") == []
-
-# (b) 剥离：已转图引用移除、失败引用保留原文、普通网页链接不动
-_t_b29 = "看图 [[CICode,url=https://a/b.png]] 和 https://c/d.jpg 完"
-assert _sir29(_t_b29, keep=set()) == "看图 和 完", repr(_sir29(_t_b29, keep=set()))
-assert _sir29(_t_b29, keep={"https://a/b.png"}) == \
-    "看图 [[CICode,url=https://a/b.png]] 和 完", \
-    repr(_sir29(_t_b29, keep={"https://a/b.png"}))
-assert _sir29("看 https://example.com/page 完", keep=set()) == \
-    "看 https://example.com/page 完", "普通网页链接不得被剥离"
-
-# (c) file:// 本地路径解析
-assert _furi29(r"file:///D:\profile\Downloads\x.jpg") == \
-    r"D:\profile\Downloads\x.jpg"
-assert _furi29("file:///home/user/x.png") == "/home/user/x.png"
-assert _furi29("file://localhost/C:/x.png") == "C:/x.png"
-assert _furi29("https://a/b.png") is None
-
-# (d) 下载字节：file:// 真实文件 / 缺失 / 非 http/file / 超限
-_fd29, _name29 = tempfile.mkstemp(suffix=".png")
-os.close(_fd29)
-with open(_name29, "wb") as _f:
-    _f.write(b"\x89PNG\r\n\x1a\nfake")
-_uri29 = pathlib.Path(_name29).as_uri()
-assert asyncio.run(_dib29(_uri29)) == b"\x89PNG\r\n\x1a\nfake"
-assert asyncio.run(_dib29(_uri29, max_bytes=4)) is None, "超过 max_bytes 应返回 None"
-os.unlink(_name29)
-assert asyncio.run(_dib29(_uri29)) is None, "文件已删除应返回 None"
-assert asyncio.run(_dib29("ftp://x/y.png")) is None
-assert _MAX29 >= 1024 * 1024, "下载上限常量应 ≥1MB"
-
-# http(s) 经 aiohttp 桩下载（离线不联网）
-_HTTP29 = {}
-class _Read29:
-    def __init__(self, data): self._data = data
-    async def read(self, n=-1):
-        return self._data if n < 0 else self._data[:n]
-class _Resp29:
-    def __init__(self, status, data): self.status = status; self.content = _Read29(data)
-class _Get29:
-    def __init__(self, resp): self._resp = resp
-    async def __aenter__(self): return self._resp
-    async def __aexit__(self, *a): return False
-class _Sess29:
-    async def __aenter__(self): return self
-    async def __aexit__(self, *a): return False
-    def get(self, url):
-        status, data = _HTTP29.get(url, (404, b""))
-        return _Get29(_Resp29(status, data))
-_ai29 = types.ModuleType("aiohttp")
-_ai29.ClientSession = lambda timeout=None: _Sess29()
-_ai29.ClientTimeout = lambda total=None: total
-sys.modules["aiohttp"] = _ai29
-_HTTP29["https://img.example/ok.png"] = (200, b"\x89PNG\r\n\x1a\nok")
-assert asyncio.run(_dib29("https://img.example/ok.png")) == b"\x89PNG\r\n\x1a\nok"
-assert asyncio.run(_dib29("https://img.example/missing.png")) is None, "404 应返回 None"
-assert asyncio.run(_dib29("https://img.example/ok.png", max_bytes=3)) is None
-
-# (e) 配置解析：默认关闭、可开启、字符串 true 兼容
-assert ServerConfig.from_dict({}).forward_image_from_mc is False
-assert ServerConfig.from_dict(
-    {"message": {"forward_image_from_mc": True}}
-).forward_image_from_mc is True
-assert ServerConfig.from_dict(
-    {"message": {"forward_image_from_mc": "true"}}
-).forward_image_from_mc is True
-
-# (f) 端到端：游戏内 CICode 图片 → 文本剥离 + 图片组件发送
-_sent29 = []
-class _Ctx29:
-    async def send_message(self, umo, chain):
-        _sent29.append((umo, list(chain.chain))); return True
-
-_cfg29 = ServerConfig.from_dict({"server": {"server_name": "S29"},
-    "message": {"target_sessions": ["umo:GroupMessage:29"],
-                "forward_image_from_mc": True,
-                "forward_chat_format": "{player}: {message}"}})
-_mb29 = _MB29(_Ctx29())
-_mb29.register_server(_cfg29)
-
-_fd29b, _name29b = tempfile.mkstemp(suffix=".png")
-os.close(_fd29b)
-with open(_name29b, "wb") as _f:
-    _f.write(b"\x89PNG\r\n\x1a\nimg")
-_uri29b = pathlib.Path(_name29b).as_uri()
-
-asyncio.run(_mb29.forward_event("S29", _cfg29, QueQiaoEvent.from_dict({
-    "event_name": "PlayerChatEvent",
-    "message": "看图 [[CICode,url=" + _uri29b + "]]",
-    "player": {"nickname": "Steve"}})))
-os.unlink(_name29b)
-assert len(_sent29) == 1 and _sent29[0][0] == "umo:GroupMessage:29"
-_ch29 = _sent29[0][1]
-assert _ch29[0].text == "Steve: 看图", _ch29[0].text
-assert len(_ch29) == 2 and _ch29[1].file.startswith("base64://"), \
-    "应有文本 + 图片两个组件，图片为 base64 形态"
-
-# 下载失败（file:// 不存在）→ 保留原始 CICode 文本、无图片组件
-_sent29.clear()
-asyncio.run(_mb29.forward_event("S29", _cfg29, QueQiaoEvent.from_dict({
-    "event_name": "PlayerChatEvent",
-    "message": "[[CICode,url=file:///nonexistent/zz.png]]",
-    "player": {"nickname": "Steve"}})))
-assert len(_sent29) == 1 and len(_sent29[0][1]) == 1, "下载失败不应有图片组件"
-assert "[[CICode,url=file:///nonexistent/zz.png]]" in _sent29[0][1][0].text, \
-    "下载失败应保留原始 CICode 文本: " + _sent29[0][1][0].text
-
-# 关闭开关 → 纯文本原样转发、无图片组件
-_cfg29off = ServerConfig.from_dict({"server": {"server_name": "S29"},
-    "message": {"target_sessions": ["umo:GroupMessage:29"],
-                "forward_image_from_mc": False,
-                "forward_chat_format": "{player}: {message}"}})
-_mb29b = _MB29(_Ctx29())
-_mb29b.register_server(_cfg29off)
-_sent29.clear()
-asyncio.run(_mb29b.forward_event("S29", _cfg29off, QueQiaoEvent.from_dict({
-    "event_name": "PlayerChatEvent",
-    "message": "看图 [[CICode,url=https://img.example/ok.png]]",
-    "player": {"nickname": "Steve"}})))
-assert len(_sent29) == 1 and len(_sent29[0][1]) == 1, "关闭开关不应有图片组件"
-assert "[[CICode" in _sent29[0][1][0].text, "关闭开关应原样保留文本"
-
-# (g) schema 守卫：message 分组内、默认关闭、hint 提到 CICode
-_sh29 = json.loads(pathlib.Path(__file__).with_name("_conf_schema.json")
-                   .read_text(encoding="utf-8"))
-_mi29 = _sh29["mc_servers"]["templates"]["server"]["items"]["message"]["items"]
-assert "forward_image_from_mc" in _mi29
-assert _mi29["forward_image_from_mc"]["default"] is False
-assert "CICode" in _mi29["forward_image_from_mc"]["hint"]
-_mk29 = list(_mi29.keys())
-assert _mk29.index("forward_image_from_mc") == _mk29.index("chatimage_name") + 1, \
-    "forward_image_from_mc 必须紧跟 chatimage_name，实际顺序: " + str(_mk29)
-print("OK  引用提取 / 剥离与保留 / file 路径解析 / 下载字节 / 配置解析 / 端到端 / schema 同步")
+for _gone26 in ("forward_image_to_mc", "chatimage_name", "forward_image_from_mc"):
+    assert _gone26 not in _mi26, f"schema 不应再包含 {_gone26}"
+
+# (b) 纯图片消息不再转发进游戏（行为回归）
+class _ImgOnlyEv26(_Ev26):
+    def get_messages(self):
+        return [Image(file="base64://aGVsbG8="), "not-image"]
+
+_pi26 = _P26(_Ctx26(), {})
+_cfg26s = SC.from_dict({"server": {"server_name": "IMG"},
+    "message": {"target_sessions": ["umo:GroupMessage:9"]}})
+_pi26.message_bridge.register_server(_cfg26s)
+_inst26 = _Inst26()
+_pi26.server_manager._servers["IMG"] = _inst26
+assert _drain26(_pi26.on_message(_ImgOnlyEv26())) == []
+assert _inst26.client.sent == [], "图片转发已移除，纯图片消息不得转发进游戏"
+assert not hasattr(_P26, "_extract_images"), "图片提取方法应已移除"
+
+# (c) 旧配置残留图片字段自动失效，文本消息仍按原逻辑转发
+_pi26b = _P26(_Ctx26(), {})
+_cfg26b = SC.from_dict({"server": {"server_name": "IMG"},
+    "message": {"target_sessions": ["umo:GroupMessage:9"],
+                "forward_image_to_mc": True, "forward_image_from_mc": True,
+                "chatimage_name": "旧图"}})
+assert not hasattr(_cfg26b, "forward_image_to_mc")
+_pi26b.message_bridge.register_server(_cfg26b)
+_inst26b = _Inst26()
+_pi26b.server_manager._servers["IMG"] = _inst26b
+_ev26b = _Ev26(text="大家好")
+assert _drain26(_pi26b.on_message(_ev26b)) == []
+assert _inst26b.client.sent == [("[QQ]群友A: 大家好", "white")], _inst26b.client.sent
+assert _ev26b.stopped is True, "文本转发成功后应 stop 后续处理"
+print("OK  图片转发实现/常量/配置/schema 已移除 / 纯图片消息不转发 / 旧配置字段自动失效 / 文本转发正常")
 
 print("\n=== 30. 在线玩家三层兜底（RCON list → SLP sample → 人数） ===")
 from astrbot_plugin_minecraft_queqiao_next.core.models import (
@@ -2789,7 +1708,6 @@ _mc34.record_echo_suppressed("srv1", "test echo")
 _mc34.record_command_execution("srv1", "list", "queqiao")
 _mc34.record_command_execution("srv1", "tps", "direct")
 _mc34.record_command_execution("srv1", "stop", None)
-_mc34.record_image_relayed(1)
 
 _stats34 = _mc34.get_stats()
 assert _stats34["relayed_to_ast_total"] == 2
@@ -2797,7 +1715,8 @@ assert _stats34["relayed_to_mc_total"] == 3
 assert _stats34["echo_suppressed_total"] == 1
 assert not any(k.startswith("ai_chat") for k in _stats34), "AI 指标应已移除"
 assert _stats34["cmd_executed_by_channel"] == {"queqiao": 1, "direct": 1, "failed": 1}
-assert _stats34["images_relayed_total"] == 1
+assert not hasattr(_mc34, "record_image_relayed"), "图片转发指标方法应已移除"
+assert "images_relayed_total" not in _stats34, "图片转发指标应已移除"
 # 当前事件历史 = chat + echo 两条（AI 问答事件已随功能移除）
 assert len(_mc34.get_history(limit=5)) == 2
 # 累计互通事件 = 游戏 → 外部（事件类型计数，如上面 1 条 chat） + 外部 → 游戏（3 条群转发）
@@ -2829,17 +1748,14 @@ _wac34 = _WAC34(
     context=_mock_ctx34,
     server_manager=_sm33,
     binding_service=BindingService(_Path34("/tmp")),
-    image_bed=None,
     metrics=_mc34,
     configs=_configs34,
     terminal_logs=_tls34,
 )
 _wac34.register_routes()
-# 25 条原有（其中 /config、/page/switch 已随配置独立页移除；/config/full 与
-# /config/save 恢复，配置功能收进 dashboard 右上角配置视图）
-# + 8 条图床面板新增路由（/image_bed/test|switch|templates、
-# /config/image_bed 及 create/update/delete/move）；/page/switch 互切路由已移除
-assert len(_mock_ctx34.routes) == 32, f"注册路由数不符: {len(_mock_ctx34.routes)}"
+# /config、/page/switch 已随配置独立页移除；/config/full 与 /config/save
+# 恢复，配置功能收进 dashboard 右上角配置视图；图床路由已随图床功能移除
+assert len(_mock_ctx34.routes) == 23, f"注册路由数不符: {len(_mock_ctx34.routes)}"
 _route_paths = [r[0] for r in _mock_ctx34.routes]
 assert "/astrbot_plugin_minecraft_queqiao_next/servers" in _route_paths
 assert "/astrbot_plugin_minecraft_queqiao_next/stats" in _route_paths
@@ -2849,8 +1765,8 @@ assert "/astrbot_plugin_minecraft_queqiao_next/server/<server_name>/command" in 
 assert "/astrbot_plugin_minecraft_queqiao_next/server/<server_name>/broadcast" in _route_paths
 assert "/astrbot_plugin_minecraft_queqiao_next/terminal_logs" in _route_paths
 assert "/astrbot_plugin_minecraft_queqiao_next/terminal_logs/clear" in _route_paths
-assert "/astrbot_plugin_minecraft_queqiao_next/image_bed/templates" in _route_paths, \
-    "web_api 缺少 /image_bed/templates 模板默认值路由"
+assert not any("image_bed" in path for path in _route_paths), \
+    "图床相关路由应已随功能移除"
 
 # 测试 get_servers 与 get_stats 响应格式
 _res_servers = _asyncio34.run(_wac34.get_servers())
@@ -3239,8 +2155,24 @@ _NEOFORGE_NEW35 = (
 assert _parse_tps35(_NEOFORGE_NEW35) == (18.75, None, None), \
     "新版 NeoForge 必须取 Overall，而不是首条维度行"
 assert _parse_tps35("Overall: 20.000 TPS (6.167 ms/tick)") == (20.0, None, None)
-# 输出被截断到 Overall 之前：取首条维度行
-assert _parse_tps35("Overworld: 19.500 TPS (2.000 ms/tick)") == (19.5, None, None)
+# 只关心 Overall：仅有维度行（缺少 Overall）时不得拿维度值顶替
+assert _parse_tps35("Overworld: 19.500 TPS (2.000 ms/tick)") is None, \
+    "NeoForge 缺少 Overall 汇总行时应视为不可解析，不得回退取维度行"
+assert _parse_tps35(
+    "Overworld: 19.5 TPS (2.0 ms/tick)\n"
+    "Overall: 18.75 TPS (6.167 ms/tick)"
+) == (18.75, None, None)
+# 真实长输出：大量模组维度行 + 服务端日志前缀，只取末行 Overall
+_NEOFORGE_LONG35 = "\n".join(
+    ["[04:19:05] [Server thread/INFO] [minecraft/MinecraftServer]: "
+     "adastraplanets:deimos_orbit: 20.000 TPS (1.242 ms/tick)"] * 60
+    + ["[04:19:05] [Server thread/INFO] [minecraft/MinecraftServer]: "
+       "gensokyolegacy:gensokyo: 20.000 TPS (0.160 ms/tick)",
+       "[04:19:05] [Server thread/INFO] [minecraft/MinecraftServer]: "
+       "Overall: 17.500 TPS (21.404 ms/tick)"]
+)
+assert _parse_tps35(_NEOFORGE_LONG35) == (17.5, None, None), \
+    "长维度列表必须只取 Overall（不能误取任一维度行）"
 # 颜色码嵌在标签/数值/单位之间也能解析（strip_format_codes 先剥离）
 assert _parse_tps35("§aOverall: §220.000 TPS§r (6.167 ms/tick)") == (20.0, None, None)
 # 两个加载器的模块各自独立解析：Forge 不认 NeoForge 新格式
@@ -3249,6 +2181,8 @@ assert _forge_mod35.parse("Overall: 20.000 TPS (6.167 ms/tick)") is None, \
 assert _forge_mod35.parse("Overall: Mean tick time: 4.4 ms. Mean TPS: 19.5") == (19.5, None, None)
 assert _neo_mod35.parse("Overall: 20.000 TPS (6.167 ms/tick)") == (20.0, None, None)
 assert _neo_mod35.parse("Overall: Mean tick time: 4.4 ms. Mean TPS: 19.5") == (19.5, None, None)
+assert _neo_mod35.parse("Overworld: 20.000 TPS (2.000 ms/tick)") is None, \
+    "NeoForge 解析器只认 Overall 行"
 
 # (b) ServerConfig 监控配置：默认值 / 显式配置 / 非法值兜底
 _sc35_default = _SC35.from_dict({})
@@ -3301,11 +2235,12 @@ assert _resolve_tps35("Fabric 0.14.21", "auto") == "spark tps", "Fabric 无内�
 assert _resolve_tps35("spigot 1.16.5", "auto") == "tps"
 assert _resolve_tps35(None, "auto") == "tps", "未知/无缓存一律默认尝试 tps"
 assert _resolve_tps35("forge 1.20.1", "spark tps") == "spark tps", "显式指令优先于自动"
-# NeoForge 必须先试 neoforge tps（识别成 forge 会执行错误指令），短输出在前；
-# 旧版 NeoForge 兼容 forge tps，故同时列入品牌候选
-assert _tps_cands35("NeoForge 21.1.0", "auto")[:4] == [
-    "neoforge tps minecraft:overworld", "forge tps minecraft:overworld",
-    "neoforge tps", "forge tps"]
+# NeoForge 必须先试 neoforge tps（识别成 forge 会执行错误指令）；
+# 只认 Overall 汇总行，故直接执行完整 neoforge tps，不再先跑无 Overall 的
+# 单维度子命令；旧版 NeoForge 兼容 forge tps，故同时列入品牌候选
+assert _resolve_tps35("NeoForge 21.1.0", "auto") == "neoforge tps"
+assert _tps_cands35("NeoForge 21.1.0", "auto") == [
+    "neoforge tps", "forge tps", "tps", "spark tps"]
 # 品牌指令后追加通用兜底（去重）：品牌识别错误时仍有机会采到 TPS
 assert _tps_cands35("forge 1.20.1", "auto") == [
     "forge tps minecraft:overworld", "forge tps", "tps", "spark tps"]
@@ -3697,12 +2632,16 @@ async def _d35():
         "get_status 识别到 forge 后首轮即用短输出指令"
     assert _col35.status("SrvStatus")["server_type"] == "forge"
     assert _col35.store.latest("SrvStatus").tps1 == 20.0
-    # 新版 NeoForge：品牌自报 → 首轮执行主世界短指令，解析 Overall 单值
+    # 新版 NeoForge：品牌自报 → 首轮执行完整 neoforge tps，解析 Overall 单值
     await _smp("SrvNeo")
-    assert _sm35.get("SrvNeo").commands == ["neoforge tps minecraft:overworld"], \
-        "NeoForge 1.21 首轮即用主世界短输出"
+    assert _sm35.get("SrvNeo").commands == ["neoforge tps"], \
+        "NeoForge 1.21 首轮执行 neoforge tps（完整输出才有 Overall）"
     assert _col35.store.latest("SrvNeo").tps1 == 19.75
     assert _col35.status("SrvNeo")["server_type"] == "neoforge"
+    # 后续轮次缓存仍保持在首位：NeoForge 没有带 Overall 的短指令可降级
+    await _smp("SrvNeo")
+    assert _sm35.get("SrvNeo").commands[-1] == "neoforge tps", \
+        "NeoForge 缓存指令应保持在首位，不应被降级到通用兜底之后"
     # 通道失败（output=None）：只尝试首个候选，不换指令重发
     await _smp("SrvNull")
     assert _sm35.get("SrvNull").commands == ["tps"], \
@@ -3751,13 +2690,13 @@ from astrbot_plugin_minecraft_queqiao_next.services.web_api import WebApiControl
 import astrbot_plugin_minecraft_queqiao_next.services.web_api as _wa35
 
 _ctx35 = _MockCtx35()
-_wac35 = _WAC35(_ctx35, _sm35, None, None, None,
+_wac35 = _WAC35(_ctx35, _sm35, None, None,
                 {"Srv": _cfg35_on, "Srv2": _SC35.from_dict({})}, None, _col35)
 _wac35.register_routes()
-# 32 条基础路由（/config、/page/switch 已随配置独立页移除；/config/full 与
-# /config/save 恢复供 dashboard 配置视图使用）
-# + 5 条监控路由；无互切路由
-assert len(_ctx35.routes) == 37, f"监控注入后应注册 37 条路由, 实际 {len(_ctx35.routes)}"
+# 23 条基础路由（/config、/page/switch 已随配置独立页移除；/config/full 与
+# /config/save 恢复供 dashboard 配置视图使用；图床路由已随功能移除）
+# + 5 条监控路由
+assert len(_ctx35.routes) == 28, f"监控注入后应注册 28 条路由, 实际 {len(_ctx35.routes)}"
 _rp35 = [r[0] for r in _ctx35.routes]
 assert "/astrbot_plugin_minecraft_queqiao_next/monitor/status" in _rp35
 assert "/astrbot_plugin_minecraft_queqiao_next/monitor/<server_name>/series" in _rp35
@@ -4120,7 +3059,7 @@ _pp39b = _PP39(_mdir39)
 assert _pp39b.get("terminal_days") == 5, "面板偏好应持久化到磁盘"
 
 # Web API：注入 panel_prefs 的控制器提供 /panel/prefs 读写
-_wac39 = _WAC35(_ctx35, _sm35, None, None, None,
+_wac39 = _WAC35(_ctx35, _sm35, None, None,
                 {"Srv": _cfg35_on}, None, None, _pp39b)
 _res_prefs39 = _wac39.get_panel_prefs()  # 同步方法，直接调用
 assert _res_prefs39["data"]["prefs"]["terminal_days"] == 5
@@ -4198,7 +3137,7 @@ _col40.store.append("Srv", _MS38(
 assert _col40.store.sample_count("Srv") == 1, "清除后从零重新累计"
 
 # Web API 路由
-_wac40 = _WAC35(_ctx35, _sm35, None, None, None,
+_wac40 = _WAC35(_ctx35, _sm35, None, None,
                 {"Srv": _cfg35_on}, None, _col40)
 _res_clear40 = _asyncio35.run(_wac40.clear_monitor_data("Srv"))
 assert _res_clear40["data"]["success"] is True
@@ -4316,7 +3255,7 @@ _sm42.add(_cfg42x)  # Srv42x：已达上限
 _inst42x = _sm42.get("Srv42x")
 _inst42x.client._reconnect_exhausted = True
 _m42 = _Metrics42()
-_wac42 = _WAC35(_ctx35, _sm42, None, None, _m42, {"Srv42": _cfg42}, None, None)
+_wac42 = _WAC35(_ctx35, _sm42, None, _m42, {"Srv42": _cfg42}, None, None)
 _r42 = asyncio.run(_wac42.get_stats())
 assert _r42["data"]["total_servers"] == 2, _r42["data"]
 assert _r42["data"]["reconnecting_servers"] == 1, _r42["data"]
@@ -4451,7 +3390,7 @@ _sm43 = _SM43()
 _sm43.put("Server", True)  # 仅 Server 有运行时实例（Server1 未启用 → main 层跳过）
 _ctx43 = _Ctx43()
 _wac43 = _WAC43(
-    _ctx43, _sm43, None, None, None,
+    _ctx43, _sm43, None, None,
     {"Server": ServerConfig.from_dict({})}, None, None, None, _plugin43,
 )
 _wac43.register_routes()
@@ -4559,7 +3498,7 @@ _set_payload43({"index": 5})
 assert asyncio.run(_wac43.delete_config_server())["status_code"] == 404
 
 # 插件实例未注入时降级（旧测试桩 / 非 AstrBot 环境）
-_wac43n = _WAC43(_Ctx43(), _sm43, None, None, None, {}, None, None, None, None)
+_wac43n = _WAC43(_Ctx43(), _sm43, None, None, {}, None, None, None, None)
 assert asyncio.run(_wac43n.get_config_servers())["data"]["servers"] == []
 assert asyncio.run(_wac43n.create_config_server())["status_code"] == 503
 assert asyncio.run(_wac43n.update_config_server())["status_code"] == 503
@@ -4604,7 +3543,7 @@ _ctx44 = _Ctx43()
 # 运行时实例（对应 main 层 self._configs 的值）：软更新就地改写这个对象
 _cfg44_run = ServerConfig.from_dict({})
 _wac44 = _WAC44(
-    _ctx44, _sm44, None, None, None,
+    _ctx44, _sm44, None, None,
     {"Server": _cfg44_run}, None, None, _pp44, _plugin44,
 )
 
@@ -5012,22 +3951,34 @@ _js44 = (_web44 / "app.js").read_text(encoding="utf-8")
 _css44 = (_web44 / "style.css").read_text(encoding="utf-8")
 for _need44 in ('id="settings-panel"',
                 'id="st-fwd-chat"', 'id="st-fwd-chat-format"', 'id="st-fwd-joinleave"',
-                'id="st-fwd-death"', 'id="st-fwd-achievement"', 'id="st-fwd-image"',
-                'id="st-fwd-image-to-mc"', 'id="st-fwd-image-from-mc"',
-                'id="st-fwd-image-toggle"', 'id="st-fwd-image-subgroup"',
+                'id="st-fwd-death"', 'id="st-fwd-achievement"',
                 'id="st-fwd-prefix"',
                 'id="st-fwd-sessions"',
                 'id="st-auto-refresh"', 'id="st-terminal-days"', 'id="settings-save"',
                 'id="settings-toggle"'):
     assert _need44 in _html44, f"设置面板缺少 {_need44}"
+# 图片转发功能已彻底移除：页面控件、前端字段与 schema 均不得残留
+for _gone44 in ('id="st-fwd-image"', 'id="st-fwd-image-to-mc"',
+                'id="st-fwd-image-from-mc"', 'id="st-fwd-image-toggle"',
+                'id="st-fwd-image-subgroup"', 'id="image-fwd-toggle-row"'):
+    assert _gone44 not in _html44, f"图片转发控件应已移除: {_gone44}"
+for _gone44 in ("forward_image_to_mc", "forward_image_from_mc", "chatimage_name"):
+    assert _gone44 not in _js44, f"前端不得再读写已移除的图片转发字段: {_gone44}"
+assert ".settings-subgroup" not in _css44 and ".settings-inline-toggle" not in _css44, \
+    "图片转发折叠框样式应已移除"
 # AI 聊天设置组已移除：HTML / JS 不得再出现 AI 控件与字段
 assert 'id="st-ai-enabled"' not in _html44 and 'id="st-ai-prefix"' not in _html44, \
     "AI 设置组应已从页面移除"
 assert "enable_ai_chat" not in _js44 and "ai_chat_prefix" not in _js44, \
     "前端不得再读写 AI 字段"
-assert 'id="tab-image-bed"' in _html44 and 'id="btn-config-view"' in _html44, (
-    "顶部标签栏保留图床入口，配置管理入口为「⚙️ 设置」旁的按钮"
+assert 'id="tab-image-bed"' not in _html44 and 'id="image-bed-panel"' not in _html44, (
+    "图床面板应已移除"
 )
+assert 'id="btn-config-view"' in _html44, (
+    "配置管理入口为「⚙️ 设置」旁的按钮"
+)
+assert "图床" not in _js44 and "image_bed" not in _js44 and "image_bed" not in _html44, \
+    "前端不得残留图床相关入口与接口调用"
 assert 'id="tab-config-view"' not in _html44, "配置管理不应再占标签栏，改由顶部按钮进入"
 assert 'id="btn-open-config-view"' not in _html44, "右上角「📝 配置」按钮应已移除，配置入口改「⚙️ 设置」旁的「⚙️ 配置管理」按钮"
 assert 'id="ms-auto-refresh"' not in _html44, "自动刷新间隔应迁出监控设置弹窗"
@@ -5041,9 +3992,6 @@ assert "ms-auto-refresh" not in _js44 and "ms-terminal-days" not in _js44, (
 assert "settings_collapsed" in _js44 and "auto_refresh_interval" in _js44
 assert "forward_chat_to_astrbot" in _js44 and "target_sessions" in _js44, (
     "前端必须读写消息转发字段（message 子对象）"
-)
-assert "forward_image_to_mc" in _js44 and "forward_image_from_mc" in _js44, (
-    "前端必须读写双向图片转发字段（转发图片总开关同时控制两个方向）"
 )
 assert "terminalDaysFor" in _js44, "前端必须按当前服务器读取 terminal_days"
 assert "queqiao_terminal_days" not in _js44, "terminal_days 已迁 conf，不得再写 localStorage"
@@ -5087,567 +4035,17 @@ _cfgschema44 = json.loads(
 assert _cfgschema44["mc_servers"]["templates"]["server"]["items"][
     "terminal_days"
 ]["type"] == "integer", "terminal_days 在 schema 中应是 integer（前端已兼容）"
-print("OK  AI 字段已彻底移除(页面/接口/前端) / 消息转发 message 子对象读写·漏传合并·"
-      "运行时就地生效 / 目标会话软更新 / 连接通知与免打扰·终端天数软更新 / "
+for _removed44 in ("enable_image_upload", "image_upload_timeout",
+                   "image_upload_services"):
+    assert _removed44 not in _cfgschema44, f"图床配置项 {_removed44} 应已移除"
+for _removed44 in ("forward_image_to_mc", "chatimage_name",
+                   "forward_image_from_mc"):
+    assert _removed44 not in _cfgschema44, f"图片转发配置项 {_removed44} 应已移除"
+print("OK  AI 字段已彻底移除(页面/接口/前端) / 图床功能已彻底移除(页面/接口/配置) / "
+      "消息转发 message 子对象读写·漏传合并·运行时就地生效 / "
+      "目标会话软更新 / 连接通知与免打扰·终端天数软更新 / "
       "自动刷新间隔与折叠状态钳制·合并·落盘 / 监控弹窗控件迁移与前端静态守卫")
 
-
-print("\n=== 29. 图床面板（路由 / 局部生效不重连 / 条目 CRUD / 内置运行态 / 状态视图） ===")
-import shutil as _sh29
-import pathlib as _pl29
-from astrbot_plugin_minecraft_queqiao_next.services.web_api import WebApiController as _WAC29
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    BuiltinHttpUploader as _BH29,
-    ImageBedUploaderGroup as _IBG29,
-)
-import astrbot_plugin_minecraft_queqiao_next.services.web_api as _wa29
-
-class _Host29Stub:
-    """内置服务生命周期桩：不真开端口，记录 start/stop 调用。"""
-    def __init__(self, base_url=""):
-        self.base_url = base_url
-        self.started = None
-    @property
-    def enabled(self):
-        return bool(self.base_url)
-    async def start(self, host, port):
-        self.started = (host, port)
-    async def stop(self):
-        pass
-
-class _FakeConfig29(dict):
-    def __init__(self, conf):
-        super().__init__(conf)
-        self.saves = []
-    async def save_config_async(self, replace_config=None, **kwargs):
-        self.saves.append(_copy43.deepcopy(replace_config))
-        if replace_config:
-            self.update(replace_config)
-        return True
-
-class _FakePlugin29:
-    """插件桩：reload_config 与 apply_image_bed_config 各自计数。"""
-    def __init__(self, conf, data_dir):
-        self.config = _FakeConfig29(conf)
-        self._data_dir = data_dir
-        self.reloads = 0
-        self.image_bed_applys = 0
-    async def reload_config(self):
-        self.reloads += 1
-    async def apply_image_bed_config(self):
-        self.image_bed_applys += 1
-
-class _FakeImageBed29:
-    """图床分组桩：upload 返回可注入结果，builtin_status 返回固定列表。"""
-    def __init__(self, upload_result=("https://img.example/x.png", ""),
-                 status_text="内置服务=开(本机)", service_names="本机, catbox",
-                 uploaders=("本机", "catbox"), builtin=()):
-        self._upload_result = upload_result
-        self.status_text = status_text
-        self.service_names = service_names
-        self.uploaders = list(uploaders)
-        self.enabled = True
-        self._builtin = builtin
-        self.upload_calls = 0
-        self.stop_calls = 0
-    async def upload(self, data):
-        self.upload_calls += 1
-        return self._upload_result
-    async def stop_builtin(self):
-        self.stop_calls += 1
-    def builtin_status(self):
-        return list(self._builtin)
-
-class _SM29:
-    def __init__(self):
-        self._inst = {}
-    def get(self, name):
-        return self._inst.get(name)
-
-class _Ctx29:
-    def __init__(self):
-        self.routes = []
-    def register_web_api(self, path, handler, methods, desc):
-        self.routes.append((path, handler, methods, desc))
-
-_tmp29 = _pl29.Path(tempfile.mkdtemp(prefix="queqiao_ibed29_"))
-_conf29 = {
-    "enable_image_upload": True,
-    "image_upload_timeout": "45",
-    "mc_servers": [
-        {"__template_key": "server", "enabled": True, "target_sessions": [],
-         "server": {"server_name": "MC", "display_name": "", "ws_mode": "forward",
-                    "ws_url": "ws://127.0.0.1:8080/minecraft/ws", "reverse_port": 8080}},
-        {"__template_key": "server", "enabled": False, "target_sessions": [],
-         "server": {"server_name": "MC2", "display_name": "", "ws_mode": "reverse",
-                    "reverse_port": "8180"}},
-    ],
-    "image_upload_services": [
-        {"__template_key": "builtin_http", "enabled": True, "name": "本机",
-         "host": "0.0.0.0", "port": 8765, "base_url": "http://1.2.3.4:8765"},
-        {"__template_key": "custom", "enabled": True, "name": "catbox",
-         "upload_url": "https://catbox.moe/user/api.php", "token": "",
-         "response": "text", "file_field": "file", "headers": "", "form_fields": ""},
-        {"__template_key": "custom", "enabled": True, "name": "坏条目",
-         "upload_url": "not-a-url", "token": "", "response": "text",
-         "file_field": "file", "headers": "", "form_fields": ""},
-    ],
-}
-_mc_before29 = _copy43.deepcopy(_conf29["mc_servers"])
-_ibed_before29 = _copy43.deepcopy(_conf29["image_upload_services"])
-_plugin29 = _FakePlugin29(_conf29, str(_tmp29))
-_imagebed29 = _FakeImageBed29(
-    builtin=[{"name": "本机", "host": "0.0.0.0", "port": 8765,
-              "base_url": "http://1.2.3.4:8765", "running": True}],
-)
-_ctx29 = _Ctx29()
-_wac29 = _WAC29(
-    _ctx29, _SM29(), None, _imagebed29, None,
-    {"MC": ServerConfig.from_dict({})}, None, None, None, _plugin29,
-)
-_wac29.register_routes()
-_rp29 = [r[0] for r in _ctx29.routes]
-for _p29 in (
-    "/astrbot_plugin_minecraft_queqiao_next/image_bed/status",
-    "/astrbot_plugin_minecraft_queqiao_next/image_bed/test",
-    "/astrbot_plugin_minecraft_queqiao_next/image_bed/switch",
-    "/astrbot_plugin_minecraft_queqiao_next/config/image_bed",
-    "/astrbot_plugin_minecraft_queqiao_next/config/image_bed/create",
-    "/astrbot_plugin_minecraft_queqiao_next/config/image_bed/update",
-    "/astrbot_plugin_minecraft_queqiao_next/config/image_bed/delete",
-    "/astrbot_plugin_minecraft_queqiao_next/config/image_bed/move",
-):
-    assert _p29 in _rp29, f"缺少图床路由 {_p29}"
-
-# (a) 状态视图：既有 4 字段保留，新增 timeout/items/builtin_running
-_res29 = asyncio.run(_wac29.get_image_bed_status())
-for _old29 in ("enabled", "status_text", "service_names", "uploaders_count"):
-    assert _old29 in _res29["data"], f"状态响应缺失既有字段 {_old29}"
-assert _res29["data"]["timeout"] == 45, "timeout 应为 conf 的 image_upload_timeout"
-assert _res29["data"]["builtin_running"][0]["running"] is True
-_items29 = _res29["data"]["items"]
-assert len(_items29) == 3, "含未启用/未生效条目必须返回"
-assert _items29[0]["kind"] == "builtin" and _items29[0]["active"] is True and \
-    _items29[0]["reason"] == "", _items29[0]
-assert _items29[1]["kind"] == "third_party" and _items29[1]["active"] is True
-assert _items29[2]["active"] is False and "upload_url" in _items29[2]["reason"], \
-    "非法 upload_url 条目必须给出未生效原因: " + _items29[2]["reason"]
-assert _items29[0]["detail"] == "http://1.2.3.4:8765" and \
-    _items29[1]["detail"] == "https://catbox.moe/user/api.php"
-
-# (b) 总开关关闭 → 全部条目 active=False + 原因说明
-_plugin29.config["enable_image_upload"] = False
-_res29b = asyncio.run(_wac29.get_image_bed_status())
-assert all(not it["active"] and it["reason"] == "总开关未开启"
-           for it in _res29b["data"]["items"]), _res29b["data"]["items"]
-_plugin29.config["enable_image_upload"] = True
-
-# (b2) 模板清单：/image_bed/templates 返回各模板 name/hint/defaults，
-# 与后端 _new_image_entry 生成的新条目默认值同源（img402 的 file_field 应为
-# image、upload_url 为官方接口；builtin_http 的 host/port 默认）
-_res29t = asyncio.run(_wac29.get_image_bed_templates())
-_tpl29 = _res29t["data"]
-for _need29t in ("builtin_http", "custom", "img402"):
-    assert _need29t in _tpl29, f"模板清单缺少 {_need29t}"
-assert _tpl29["builtin_http"]["defaults"]["host"] == "0.0.0.0" and \
-    _tpl29["builtin_http"]["defaults"]["port"] == 8765, _tpl29["builtin_http"]
-assert _tpl29["img402"]["defaults"]["file_field"] == "image", \
-    "img402 模板默认 file_field 应为 image"
-assert _tpl29["img402"]["defaults"]["upload_url"] == "https://img402.dev/api/free", \
-    "img402 模板默认 upload_url 应为官方接口"
-
-# (c) 新建：默认值取自 schema 模板，且不得触碰 mc_servers
-_orig_json29 = _wa29.request.json
-async def _fake_json29(default=None):
-    return {"template_key": "img402", "name": "猫盒"}
-_wa29.request.json = _fake_json29
-_res29c = asyncio.run(_wac29.create_config_image_bed())
-assert _res29c["data"]["saved"] is True
-assert _plugin29.config["image_upload_services"][3]["__template_key"] == "img402"
-assert _plugin29.config["image_upload_services"][3]["file_field"] == "image", \
-    "img402 模板默认值应取自 schema（file_field=image）"
-assert _plugin29.reloads == 0 and _plugin29.image_bed_applys == 1, \
-    "图床保存必须走 apply_image_bed_config（免重连），不得 reload_config"
-assert _plugin29.config["mc_servers"] == _mc_before29, "图床 CRUD 不得触碰 mc_servers"
-
-# (d) 更新：显式字段合并 / 切启用态 / index 越界与非数字 → 400
-async def _fake_json29d(default=None):
-    return {"index": 2, "enabled": False}
-_wa29.request.json = _fake_json29d
-asyncio.run(_wac29.update_config_image_bed())
-assert _plugin29.config["image_upload_services"][2]["enabled"] is False
-assert _plugin29.config["mc_servers"] == _mc_before29
-async def _fake_json29e(default=None):
-    return {"index": 99, "enabled": True}
-_wa29.request.json = _fake_json29e
-assert asyncio.run(_wac29.update_config_image_bed())["status_code"] == 400
-async def _fake_json29f(default=None):
-    return {"index": "abc", "enabled": True}
-_wa29.request.json = _fake_json29f
-assert asyncio.run(_wac29.update_config_image_bed())["status_code"] == 400
-async def _fake_json29g(default=None):
-    return {"index": True, "enabled": True}
-_wa29.request.json = _fake_json29g
-assert asyncio.run(_wac29.update_config_image_bed())["status_code"] == 400
-
-# (e) 删除：按 index 删除且 mc_servers 不变；越界 → 400
-async def _fake_json29h(default=None):
-    return {"index": 2}
-_wa29.request.json = _fake_json29h
-_res29e = asyncio.run(_wac29.delete_config_image_bed())
-assert _res29e["data"]["saved"] is True and len(_plugin29.config["image_upload_services"]) == 3
-assert _plugin29.config["mc_servers"] == _mc_before29, "删除也不得触碰 mc_servers"
-async def _fake_json29i(default=None):
-    return {"index": 99}
-_wa29.request.json = _fake_json29i
-assert asyncio.run(_wac29.delete_config_image_bed())["status_code"] == 400
-_wa29.request.json = _orig_json29
-
-# (f) _new_image_entry 默认值 == schema 模板默认值
-_schema29 = _wac29._read_schema()
-_tpls29 = (_schema29.get("image_upload_services") or {}).get("templates") or {}
-_e29 = _wac29._new_image_entry("builtin_http")
-assert _e29["__template_key"] == "builtin_http" and _e29["enabled"] is True
-_tpl_items29 = _tpls29["builtin_http"]["items"]
-for _k29, _spec29 in _tpl_items29.items():
-    assert _k29 in _e29, f"新建条目缺少模板字段 {_k29}"
-    assert _e29[_k29] == _sd43(_spec29), \
-        f"字段 {_k29} 默认值须与 schema 一致"
-_e29c = _wac29._new_image_entry("img402")
-assert _e29c["file_field"] == "image" and _e29c["response"] == "json"
-assert _wac29._new_image_entry("ghost")["__template_key"] == "custom", \
-    "未知模板应回落 custom"
-
-# (g) switch：根级开关/超时局部生效；非法超时 → 400
-async def _fake_json29j(default=None):
-    return {"enable_image_upload": False, "image_upload_timeout": 90}
-_wa29.request.json = _fake_json29j
-_res29g = asyncio.run(_wac29.switch_image_bed())
-assert _plugin29.config["enable_image_upload"] is False and \
-    _plugin29.config["image_upload_timeout"] == 90
-assert _plugin29.reloads == 0 and _plugin29.image_bed_applys == 4, \
-    "switch 必须免重连（create/update/delete 三次成功 + 本次 switch）"
-async def _fake_json29k(default=None):
-    return {"image_upload_timeout": 0}
-_wa29.request.json = _fake_json29k
-assert asyncio.run(_wac29.switch_image_bed())["status_code"] == 400
-async def _fake_json29l(default=None):
-    return {"nonsense": 1}
-_wa29.request.json = _fake_json29l
-assert asyncio.run(_wac29.switch_image_bed())["status_code"] == 400
-_wa29.request.json = _orig_json29
-
-# (g2) 顺序移动：上移/下移交换相邻条目并局部生效（上传按列表顺序尝试），
-# 边界（已在最前/最后）与非法 direction / index 一律 400，且不得触碰
-# mc_servers。此时列表为 (c)(d)(e) 之后的三条：本机 / catbox / 猫盒。
-async def _fake_json29q(default=None):
-    return {"index": 2, "direction": "up"}
-_wa29.request.json = _fake_json29q
-_res29q = asyncio.run(_wac29.move_config_image_bed())
-assert _res29q["data"]["saved"] is True and _res29q["data"]["index"] == 1, _res29q["data"]
-assert _res29q["data"]["direction"] == "up" and _res29q["data"]["moved"] == "猫盒", \
-    _res29q["data"]
-assert [e["name"] for e in _plugin29.config["image_upload_services"]] == \
-    ["本机", "猫盒", "catbox"], "上移必须与上一条目交换位置"
-assert [it["entry"]["name"] for it in _res29q["data"]["items"]] == \
-    ["本机", "猫盒", "catbox"], "响应 items 必须反映调整后的顺序"
-assert _plugin29.config["mc_servers"] == _mc_before29, "移动图床条目不得触碰 mc_servers"
-
-async def _fake_json29r(default=None):
-    return {"index": 1, "direction": "down"}
-_wa29.request.json = _fake_json29r
-_res29r = asyncio.run(_wac29.move_config_image_bed())
-assert _res29r["data"]["saved"] is True and _res29r["data"]["index"] == 2
-assert [e["name"] for e in _plugin29.config["image_upload_services"]] == \
-    ["本机", "catbox", "猫盒"], "下移必须与下一条目交换位置"
-assert _plugin29.reloads == 0 and _plugin29.image_bed_applys == 6, \
-    "移动必须走 apply_image_bed_config（免重连），且仅两次成功移动各生效一次"
-
-async def _fake_json29s(default=None):
-    return {"index": 0, "direction": "up"}
-_wa29.request.json = _fake_json29s
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "首个条目上移应返回 400"
-async def _fake_json29t(default=None):
-    return {"index": 2, "direction": "down"}
-_wa29.request.json = _fake_json29t
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "末个条目下移应返回 400"
-async def _fake_json29u(default=None):
-    return {"index": 1, "direction": "left"}
-_wa29.request.json = _fake_json29u
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "非法 direction 应返回 400"
-async def _fake_json29v(default=None):
-    return {"index": 1}
-_wa29.request.json = _fake_json29v
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "缺少 direction 应返回 400"
-async def _fake_json29w(default=None):
-    return {"index": "abc", "direction": "up"}
-_wa29.request.json = _fake_json29w
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "非数字 index 应返回 400"
-async def _fake_json29x(default=None):
-    return {"index": True, "direction": "up"}
-_wa29.request.json = _fake_json29x
-assert asyncio.run(_wac29.move_config_image_bed())["status_code"] == 400, \
-    "布尔 index 应返回 400"
-# 失败的移动不得改动配置顺序（(g2) 两次成功移动后的顺序为 本机/catbox/猫盒）
-assert [e["name"] for e in _plugin29.config["image_upload_services"]] == \
-    ["本机", "catbox", "猫盒"], "非法移动请求不得改动图床顺序"
-_wa29.request.json = _orig_json29
-
-# (h) test：全量逐条结果透传 {ok, level, url, counts, failures[], warnings[],
-# results[]}——每条目只发一次 PNG 探针，再按回读到的产物格式分
-# 绿(ok)/黄(warn)/红(fail) 三档；未生效条目只报原因不耗时。
-# 产物格式回读走 HTTP，离线自检替换成桩（不得真发请求）
-async def _fake_inspect29(url):
-    return "png", ""
-_wac29._inspect_served_image = _fake_inspect29
-# (c)(d)(e) CRUD 与 (g) switch 已改动列表并关过总开关，此处显式重置
-class _FakeUploader29:
-    def __init__(self, name, result=("https://img.example/ok.png", "")):
-        self.name = name
-        self._result = result
-    async def upload(self, data):
-        return self._result
-
-_plugin29.config["enable_image_upload"] = True
-_plugin29.config["image_upload_services"] = [
-    {"__template_key": "builtin_http", "enabled": True, "name": "本机",
-     "host": "0.0.0.0", "port": 8765, "base_url": "http://1.2.3.4:8765"},
-    {"__template_key": "custom", "enabled": True, "name": "catbox",
-     "upload_url": "https://catbox.moe/user/api.php", "token": "",
-     "response": "text", "file_field": "file", "headers": "", "form_fields": ""},
-    {"__template_key": "custom", "enabled": True, "name": "坏条目",
-     "upload_url": "not-a-url", "token": "", "response": "text",
-     "file_field": "file", "headers": "", "form_fields": ""},
-]
-_imagebed29.uploaders = [
-    _FakeUploader29("本机", ("https://img.example/ok.png", "")),
-    _FakeUploader29("catbox", (None, "HTTP 403")),
-]
-_res29h = asyncio.run(_wac29.test_image_bed_upload())
-assert _res29h["data"]["ok"] is True, _res29h["data"]
-assert _res29h["data"]["url"] == "https://img.example/ok.png", _res29h["data"]
-assert _res29h["data"]["failures"] == ["catbox: HTTP 403"], \
-    _res29h["data"]["failures"]  # 未生效条目只进 inactive 计数，不进 failures
-assert _res29h["data"]["level"] == "ok", _res29h["data"]
-assert _res29h["data"]["counts"] == {"ok": 1, "warn": 0, "fail": 1, "inactive": 1}, \
-    _res29h["data"]["counts"]
-assert _res29h["data"]["warnings"] == [], _res29h["data"]
-_res29h_results = _res29h["data"]["results"]
-assert len(_res29h_results) == 3, _res29h_results
-assert _res29h_results[0] == {
-    "name": "本机", "ok": True, "level": "ok", "url": "https://img.example/ok.png",
-    "elapsed_ms": _res29h_results[0]["elapsed_ms"], "reason": "", "active": True,
-    "format": "png", "note": "",
-}
-assert isinstance(_res29h_results[0]["elapsed_ms"], int) and \
-    _res29h_results[0]["elapsed_ms"] >= 0, "耗时应为非负整数毫秒"
-assert _res29h_results[1] == {
-    "name": "catbox", "ok": False, "level": "fail", "url": "",
-    "elapsed_ms": _res29h_results[1]["elapsed_ms"], "reason": "HTTP 403",
-    "active": True, "format": "", "note": "",
-}
-assert _res29h_results[2] == {
-    "name": "坏条目", "ok": False, "level": "fail", "url": "",
-    "elapsed_ms": 0, "reason": "upload_url 需为 http(s):// 开头", "active": False,
-    "format": "", "note": "",
-}
-# 全部失败场景：ok=false 且 failures 汇总每条
-_imagebed29.uploaders = [
-    _FakeUploader29("本机", (None, "超时")),
-    _FakeUploader29("catbox", (None, "HTTP 500")),
-]
-_res29h2 = asyncio.run(_wac29.test_image_bed_upload())
-assert _res29h2["data"]["ok"] is False, _res29h2["data"]
-assert _res29h2["data"]["failures"] == ["本机: 超时", "catbox: HTTP 500"], \
-    _res29h2["data"]["failures"]
-assert _res29h2["data"]["level"] == "fail", _res29h2["data"]
-assert _res29h2["data"]["counts"] == {"ok": 0, "warn": 0, "fail": 2, "inactive": 1}, \
-    _res29h2["data"]
-
-# (h2) 单条目测试：index 生效 → 复用运行时实例（uploaders[k]）走真实链路；
-# index 未生效 → 直接返回未生效原因；index 越界/非整数 → 400。
-# 列表已由 (h) 重置为 3 条（0 本机内置 / 1 catbox / 2 坏条目 upload_url 非法）
-_plugin29.config["enable_image_upload"] = True  # (g) 段 switch 测试关过总开关，此处恢复
-_plugin29.config["image_upload_services"] = [
-    {"__template_key": "builtin_http", "enabled": True, "name": "本机",
-     "host": "0.0.0.0", "port": 8765, "base_url": "http://1.2.3.4:8765"},
-    {"__template_key": "custom", "enabled": True, "name": "catbox",
-     "upload_url": "https://catbox.moe/user/api.php", "token": "",
-     "response": "text", "file_field": "file", "headers": "", "form_fields": ""},
-    {"__template_key": "custom", "enabled": True, "name": "坏条目",
-     "upload_url": "not-a-url", "token": "", "response": "text",
-     "file_field": "file", "headers": "", "form_fields": ""},
-]
-class _FakeUploader29:
-    def __init__(self, name, result=("https://img.example/ok.png", "")):
-        self.name = name
-        self._result = result
-    async def upload(self, data):
-        return self._result
-
-_imagebed29.uploaders = [_FakeUploader29("本机"), _FakeUploader29("catbox")]
-async def _fake_json29m(default=None):
-    return {"index": 0}
-_wa29.request.json = _fake_json29m
-_res29m = asyncio.run(_wac29.test_image_bed_upload())
-assert _res29m["data"]["ok"] is True and \
-    _res29m["data"]["url"] == "https://img.example/ok.png", _res29m["data"]
-async def _fake_json29n(default=None):
-    return {"index": 2}  # 坏条目：upload_url 非法，未进入运行链路
-_wa29.request.json = _fake_json29n
-_res29n = asyncio.run(_wac29.test_image_bed_upload())
-assert _res29n["data"]["ok"] is False and _res29n["data"]["failures"] == [], \
-    _res29n["data"]["failures"]
-assert _res29n["data"]["counts"] == {"ok": 0, "warn": 0, "fail": 0, "inactive": 1}, \
-    _res29n["data"]["counts"]
-assert _res29n["data"]["results"][0]["active"] is False and \
-    "upload_url" in _res29n["data"]["results"][0]["reason"], _res29n["data"]
-async def _fake_json29o(default=None):
-    return {"index": 99}
-_wa29.request.json = _fake_json29o
-assert asyncio.run(_wac29.test_image_bed_upload())["status_code"] == 400
-async def _fake_json29p(default=None):
-    return {"index": "x"}
-_wa29.request.json = _fake_json29p
-assert asyncio.run(_wac29.test_image_bed_upload())["status_code"] == 400
-_wa29.request.json = _orig_json29
-
-# (i) builtin_status：未 start / start 后 / stop 后 running 翻转
-_bh29 = _BH29(base_url="http://1.2.3.4:8765", name="本机")
-_bh29._host = _Host29Stub("http://1.2.3.4:8765")
-_g29 = _IBG29(); _g29.uploaders = [_bh29]
-_st29 = _g29.builtin_status()
-assert len(_st29) == 1 and _st29[0]["running"] is False, "未 start 时 running 应为 False"
-assert _st29[0]["name"] == "本机" and _st29[0]["base_url"] == "http://1.2.3.4:8765"
-asyncio.run(_bh29.start())
-assert _g29.builtin_status()[0]["running"] is True, "start 成功后 running 应为 True"
-asyncio.run(_bh29.stop())
-assert _g29.builtin_status()[0]["running"] is False, "stop 后 running 应回 False"
-
-# (j) 无 MC 服务器配置时图床仍启动（_apply_runtime_config 修复）
-_p29x = _P28(_Ctx26(), {"enable_image_upload": True, "image_upload_services": [
-    {"__template_key": "builtin_http", "enabled": True, "name": "裸内置",
-     "host": "0.0.0.0", "port": 8765, "base_url": "http://1.2.3.4:8765"}]})
-_p29x.image_bed.start_builtin = _start_builtin_noop_28
-asyncio.run(_p29x._apply_runtime_config())
-assert len(_p29x.image_bed.uploaders) == 1, "无 mc_servers 时图床也必须启动"
-assert _p29x._configs == {}, "无服务器配置时不应产生运行时实例"
-
-# (k) apply_image_bed_config 幂等：连续两次 uploaders 数量与 service_names 一致
-_p29y = _P28(_Ctx26(), {"enable_image_upload": True, "image_upload_services": [
-    {"__template_key": "builtin_http", "enabled": True, "name": "A",
-     "host": "0.0.0.0", "port": 8765, "base_url": "http://1.2.3.4:8765"},
-    {"__template_key": "custom", "enabled": True, "name": "B",
-     "upload_url": "https://x/u", "response": "text"},
-    {"__template_key": "custom", "enabled": False, "name": "C",
-     "upload_url": "https://y/u", "response": "text"}]})
-_p29y.image_bed.start_builtin = _start_builtin_noop_28
-asyncio.run(_p29y.apply_image_bed_config())
-_first29 = (len(_p29y.image_bed.uploaders), _p29y.image_bed.service_names)
-asyncio.run(_p29y.apply_image_bed_config())
-assert (len(_p29y.image_bed.uploaders), _p29y.image_bed.service_names) == _first29, \
-    "apply_image_bed_config 必须幂等（不累积条目）"
-assert len(_p29y.image_bed.uploaders) == 2, "关闭的条目不计入"
-
-# (l) 前端静态守卫：图床标签必须挂在 #server-tabs 之外（每轮 innerHTML 重建
-# 不清空它）；面板/表单关键控件与前端方法必须存在
-_web29 = _pl29.Path(__file__).resolve().parent / "pages" / "dashboard"
-_html29 = (_web29 / "index.html").read_text(encoding="utf-8")
-_js29 = (_web29 / "app.js").read_text(encoding="utf-8")
-_css29 = (_web29 / "style.css").read_text(encoding="utf-8")
-# 图床标签与服务器标签栏同级（不在 #server-tabs 容器内），HTML 文本顺序：
-# server-tabs 开标签之后、tab-image-bed 出现在同一 <nav> 下
-_ntabs29 = _html29.index('id="server-tabs"')
-_npin29 = _html29.index('id="tab-image-bed"')
-assert _npin29 > _ntabs29, "图床标签应在 #server-tabs 之后"
-_servtab_div29 = _html29.index('<div class="server-tabs" id="server-tabs">')
-_nav_end29 = _html29.index("</nav>", _servtab_div29)
-assert _ntabs29 < _nav_end29 and _npin29 < _nav_end29, \
-    "图床标签与 #server-tabs 必须同属 server-tabs-bar（否则每轮重建被清空）"
-for _need29 in ('id="image-bed-panel"', 'id="ib-status"', 'id="ib-enabled"',
-                'id="ib-timeout"', 'id="ib-test"', 'id="ib-new"',
-                'id="ib-test-result"', 'id="ib-list"', 'id="image-bed-form-modal"',
-                'id="ibf-template"', 'id="ibf-enabled"', 'id="ibf-name"',
-                'id="ibf-host"', 'id="ibf-port"', 'id="ibf-base-url"',
-                'id="ibf-upload-url"', 'id="ibf-token"', 'id="ibf-response"',
-                'id="ibf-file-field"', 'id="ibf-headers"', 'id="ibf-form-fields"',
-                'id="ibf-delete"', 'id="ibf-cancel"', 'id="ibf-save"'):
-    assert _need29 in _html29, f"图床面板 HTML 缺少 {_need29}"
-for _need29 in ("IMAGE_BED_VIEW", "isImageBedView", "loadImageBedStatus",
-                "loadImageBedEntries", "renderImageBedList", "syncImageBedDot",
-                "openImageBedForm", "closeImageBedForm", "fillImageBedForm",
-                "submitImageBedForm", "deleteImageBedEntry", "toggleImageBedEntry",
-                "toggleImageBed", "saveImageBedTimeout", "testImageBed",
-                "testImageBedEntry", "_renderTestRows",
-                "loadImageBedTemplates", "rebuildImageBedTemplateOptions",
-                "bindImageBedActions"):
-    assert _need29 in _js29, f"前端 JS 缺少 {_need29}"
-# (l2) 图床面板渲染不能调用类上不存在的方法（escapeHtml 是模块级函数；
-# 误用 this.escapeHtml 会抛 TypeError，列表永远停在「正在加载图床条目」loading）
-assert "function escapeHtml(" in _js29, "前端 JS 缺少模块级 escapeHtml"
-assert "this.escapeHtml(" not in _js29, "前端 JS 误用 this.escapeHtml（类上无此方法）"
-for _need29 in (".server-tab-pinned", ".image-bed-panel", ".ib-item",
-                ".ib-test-result", ".ib-item-reason", ".ib-item-running",
-                ".ib-item-test-result", ".ib-test-row", ".ib-test-rows"):
-    assert _need29 in _css29, f"前端 CSS 缺少 {_need29}"
-# (l3) 单条目测试：条目卡片内要有「🧪 测试」按钮与其临时结果容器，
-# JS 要有 testImageBedEntry 方法（右上角全量测试与新按钮共用后端 index 参数）
-assert 'data-ib-action="test"' in _js29, "条目渲染缺少单条目测试按钮"
-assert "testImageBedEntry" in _js29, "前端 JS 缺少 testImageBedEntry 方法"
-assert "data-test-result" in _js29, "条目渲染缺少单条目测试结果容器"
-assert "this.toast(" not in _js29, "dashboard 页 app.js 误用 this.toast（应为 this.showToast）"
-# (l4) 删除图床条目后其余条目的单条目测试结果必须保留：conf 下标前移，
-# 测试结果以 index 为键需同步迁移（否则删一个图床后其余测试结果全丢）
-assert "_shiftImageBedTestResults" in _js29, "前端 JS 缺少删除后迁移测试结果键的方法"
-assert "this._shiftImageBedTestResults(targetIndex)" in _js29, \
-    "deleteImageBedEntry 删除成功后未迁移单条目测试结果键"
-# (l5) 全量「测试上传」改为逐条串行：测完一条立即回填到该条目的结果容器
-# （出一个展示一个），不再等全量接口一次性返回后再批量回填
-for _need29 in ("_applyItemTestResult", "_applyFullImageBedTestResults"):
-    assert _need29 in _js29, f"前端 JS 缺少 {_need29}"
-assert "image_bed/test', { index: idx })" in _js29, \
-    "testImageBed 未改为逐条串行测试（应逐条携带 index 调用单条目测试）"
-assert "this._applyItemTestResult(idx, data, entryName)" in _js29, \
-    "testImageBed 逐条测试后未立即回填该条目结果容器"
-# (l6) 新建模式切换模板必须整体重置为新模板默认值（否则 name 等通用字段
-# 残留第一个模板的值，如切到 catbox 时 name 仍停在「内置图片HTTP服务」）：
-# syncImageBedFormTemplate 需带 force 参数，change 监听按模式传参
-assert "syncImageBedFormTemplate(force)" in _js29, \
-    "syncImageBedFormTemplate 缺少 force 整体重置参数"
-assert "this.imageBedFormMode === 'create'" in _js29, \
-    "模板切换未按新建/编辑模式决定是否整体重置默认值"
-assert "const applyDefault" in _js29, "模板默认值回填缺少 applyDefault（force 感知赋值）"
-# 模板默认 name 为空（如 custom）或模板清单未拉到（兜底路径）时，name 仍要
-# 换成对应模板显示文本，不能停在上一个模板的名字（内置图片HTTP服务）上
-assert "templateDisplayNames" in _js29, "syncImageBedFormTemplate 缺少模板显示名映射"
-assert "const nameValue" in _js29, "模板 name 覆盖未使用模板默认名/显示文本兜底逻辑"
-assert "nameEl.value = templateDisplayNames[key] || key" in _js29, \
-    "模板清单缺失兜底路径未重置 name 为对应模板文本"
-# (l7) 图床顺序调整：条目卡片必须展示序号徽标与「上移/下移」按钮，JS 必须
-# 调用 /config/image_bed/move 并在重排后交换测试结果键（否则结果错位），
-# 面板需有顺序说明，CSS 需有序号与提示样式
-for _need29 in ('data-ib-action="up"', 'data-ib-action="down"',
-                "moveImageBedEntry", "_swapImageBedTestResults",
-                "config/image_bed/move"):
-    assert _need29 in _js29, f"前端 JS 缺少图床顺序调整 {_need29}"
-assert 'id="ib-order-hint"' in _html29, "图床面板缺少顺序调整提示"
-assert ".ib-item-order" in _css29 and ".ib-order-hint" in _css29, \
-    "前端 CSS 缺少序号徽标/顺序提示样式"
-# 上移/下移单独成组放在操作行最右，与左侧 测试/编辑/启停/删除 分开
-assert 'class="ib-item-actions-order"' in _js29, \
-    "上移/下移按钮未单独成组（应置于操作行最右）"
-assert ".ib-item-actions-order" in _css29 and "margin-left: auto" in _css29, \
-    "前端 CSS 缺少顺序调整组右对齐样式"
-
-print("OK  路由注册 / 状态视图4字段兼容+items+building_running / 总开关关闭原因 / "
-      "CRUD 默认值取 schema·不动 mc_servers / index 越界非数字→400 / "
-      "switch 免重连·非法超时400 / test 全链结果透传 / builtin_status 运行态翻转 / "
-      "无MC配置图床仍启动 / apply_image_bed_config 幂等 / 图床顺序移动 / 前端静态守卫")
 
 print("\n=== 45. main._on_queqiao_event 死亡/成就分支（as_text 幽灵方法回归） ===")
 # 回归：曾调用不存在的 event.death.as_text() / event.achievement.as_text()，
@@ -5954,8 +4352,8 @@ print("\n=== 49. 回复 Bot 消息（QQ 自动 @Bot）仍转发到 MC ===")
 # 转发到游戏的只是纯回复文本。
 class _Ev49(_Ev26):
     """带 AstrBot 唤醒判定的外部消息事件（模拟 QQ 回复 Bot 消息的形态）。"""
-    def __init__(self, text="", images=(), is_wake=True):
-        super().__init__(text=text, images=images)
+    def __init__(self, text="", is_wake=True):
+        super().__init__(text=text)
         self.is_at_or_wake_command = is_wake
 
 def _run49(agen):
@@ -6018,14 +4416,11 @@ from astrbot.api.message_components import Reply as _Reply50
 
 class _Ev50(_Ev49):
     """带 Reply 组件的外部消息事件（模拟 QQ 回复 Bot 转发的游戏消息）。"""
-    def __init__(self, text="", images=(), reply=None, is_wake=True):
-        super().__init__(text=text, images=images, is_wake=is_wake)
+    def __init__(self, text="", reply=None, is_wake=True):
+        super().__init__(text=text, is_wake=is_wake)
         self._reply = reply
     def get_messages(self):
-        msgs = list(self._images)
-        if self._reply is not None:
-            msgs.insert(0, self._reply)
-        return msgs
+        return [self._reply] if self._reply is not None else []
 
 def _mk50(cfg_dict):
     """构造独立插件实例 + 注册单台服务器，返回 (plugin, instance)。"""
@@ -6661,209 +5056,65 @@ print("OK  默认关闭 / 模板渲染防异常 / 连接回调逐会话发送 / 
       "同一轮故障只通知首次失败 / 断连静默期（期间连回不通知）/ "
       "优雅关闭按断线处理 / 反向替换不误报 / 软更新即时生效 / schema 同步")
 
-print("\n=== 52. 图床检测三色分级（PNG 探针 + 产物格式嗅探） ===")
+print("\n=== 52. 版本号同步与支持平台声明 ===")
 import pathlib as _pl52
-import tempfile as _tf52
-from astrbot_plugin_minecraft_queqiao_next.core.constants import (
-    CHATIMAGE_SUPPORTED_FORMATS as _CIF52,
-)
-from astrbot_plugin_minecraft_queqiao_next.services.image_host import (
-    sniff_image_format as _sniff52,
-    guess_image_content_type as _ctype52,
-)
-from astrbot_plugin_minecraft_queqiao_next.services import image_bed as _ibmod52
-from astrbot_plugin_minecraft_queqiao_next.services.image_bed import (
-    TEST_IMAGE_PNG as _PNG52,
-    format_from_url as _fmturl52,
-    is_chatimage_compatible as _compat52,
-)
+_root52 = _pl52.Path(__file__).resolve().parent
+_readme52 = (_root52 / "README.md").read_text(encoding="utf-8")
+_readme_en52 = (_root52 / "README_en.md").read_text(encoding="utf-8")
 
-# (a) 探针就是真正发出去的那张图：必须是 PNG；webp 探针已移除（灌进去的是
-# webp 就说明测的不是真实链路）
-assert _sniff52(_PNG52) == "png", "PNG 探针图魔数不对"
-assert _ctype52(_PNG52) == "image/png"
-assert not hasattr(_ibmod52, "TEST_IMAGE_WEBP"), \
-    "检测只发一张 PNG，不应再保留 webp 探针"
-
-# (b) 魔数嗅探：一张图是什么格式只认字节，不认后缀（图床常把图存成 .png 却
-# 返回 webp 字节，也会把 PNG 转成 webp 后用 .webp 后缀）
-assert _sniff52(b"\xff\xd8\xff\xe0" + b"\x00" * 8) == "jpeg"
-assert _sniff52(b"GIF89a" + b"\x00" * 8) == "gif"
-assert _sniff52(b"BM" + b"\x00" * 10) == "bmp"
-assert _sniff52(b"\x00\x00\x01\x00" + b"\x00" * 8) == "ico"
-assert _sniff52(b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 8) == "webp"
-assert _sniff52(b"RIFF\x00\x00\x00\x00AVIF" + b"\x00" * 8) == "avif"
-assert _sniff52(b"not-an-image") == "", "无法识别的字节必须返回空串"
-assert _ctype52(b"not-an-image") == "application/octet-stream"
-
-# (c) URL 扩展名兜底：回读失败时靠它判断，忽略 query/fragment
-assert _fmturl52("https://x/a.webp") == "webp"
-assert _fmturl52("https://x/a.PNG?t=1") == "png"
-assert _fmturl52("https://x/a.jpg") == "jpeg"
-assert _fmturl52("https://x/a.jpeg#f") == "jpeg"
-assert _fmturl52("https://x/img/ABCDEF") == "", "无扩展名（内置 HTTP 服务）必须返回空串"
-assert _fmturl52("https://x/a/") == ""
-
-# (d) ChatImage 支持清单：官方只认 png/jpg/jpeg/jfif/gif/ico/bmp
-for _f52 in ("png", "jpeg", "jfif", "gif", "ico", "bmp"):
-    assert _f52 in _CIF52, f"ChatImage 支持格式清单缺少 {_f52}"
-assert "webp" not in _CIF52 and "avif" not in _CIF52, "webp/avif 不在 ChatImage 支持清单内"
-assert _compat52("png") and _compat52("gif") and _compat52("bmp")
-assert not _compat52("webp") and not _compat52("avif")
-assert _compat52(""), "格式未知时不得判为不兼容（避免误报黄灯）"
-
-# (e) 三档结论端到端：同一份条目列表里同时出现 绿/黄/红
-_tmp52 = _pl52.Path(_tf52.mkdtemp(prefix="queqiao_ibed52_"))
-_conf52 = {
-    "enable_image_upload": True,
-    "image_upload_timeout": 30,
-    "mc_servers": [],
-    "image_upload_services": [
-        {"__template_key": "custom", "enabled": True, "name": "原样",
-         "upload_url": "https://a.example/u", "response": "text"},
-        {"__template_key": "custom", "enabled": True, "name": "转webp",
-         "upload_url": "https://b.example/u", "response": "text"},
-        {"__template_key": "custom", "enabled": True, "name": "无后缀",
-         "upload_url": "https://c.example/u", "response": "text"},
-        {"__template_key": "custom", "enabled": True, "name": "宕机",
-         "upload_url": "https://d.example/u", "response": "text"},
-    ],
-}
-
-class _Up52:
-    """按 mode 模拟四类图床：原样存 PNG / 转成 webp / 无扩展名产物 / 宕机。"""
-
-    def __init__(self, mode):
-        self.mode = mode
-        self.seen = []
-
-    async def upload(self, data):
-        self.seen.append(data[:4])
-        if self.mode == "ok":
-            return "https://img.example/ok.png", ""
-        if self.mode == "webp":
-            return "https://img.example/a.webp", ""
-        if self.mode == "noext":
-            return "https://img.example/nox", ""
-        return None, "HTTP 500"
-
-async def _fake_inspect52(url):
-    """产物格式回读桩：按 URL 给格式（离线自检不得真发 HTTP）。"""
-    if url.endswith(".webp"):
-        return "webp", ""
-    if url.endswith(".png"):
-        return "png", ""
-    return "", "未能回读产物格式（未知图片格式）"
-
-_plugin52 = _FakePlugin29(_conf52, str(_tmp52))
-_imagebed52 = _FakeImageBed29(uploaders=("原样", "转webp", "无后缀", "宕机"))
-_imagebed52.uploaders = [_Up52("ok"), _Up52("webp"), _Up52("noext"), _Up52("down")]
-_wac52 = _WAC29(
-    _Ctx29(), _SM29(), None, _imagebed52, None,
-    {}, None, None, None, _plugin52,
-)
-_wac52._inspect_served_image = _fake_inspect52
-_data52 = asyncio.run(_wac52.test_image_bed_upload())["data"]
-assert _data52["counts"] == {"ok": 2, "warn": 1, "fail": 1, "inactive": 0}, _data52["counts"]
-assert _data52["level"] == "ok" and _data52["ok"] is True, _data52
-_rows52 = {r["name"]: r for r in _data52["results"]}
-# 绿：产物是 PNG，ChatImage 能显示
-assert _rows52["原样"]["level"] == "ok" and _rows52["原样"]["ok"] is True
-assert _rows52["原样"]["format"] == "png" and _rows52["原样"]["reason"] == ""
-# 黄：图床把 PNG 转成了 webp → 传得上去，但游戏里显示不出来
-assert _rows52["转webp"]["level"] == "warn" and _rows52["转webp"]["ok"] is True
-assert _rows52["转webp"]["url"] == "https://img.example/a.webp", _rows52["转webp"]
-assert _rows52["转webp"]["format"] == "webp"
-_reason52 = _rows52["转webp"]["reason"]
-assert "传入的是 PNG" in _reason52 and "输出为 webp" in _reason52, _reason52
-assert "ChatImage 不支持 webp" in _reason52 and "显示不出来" in _reason52, _reason52
-# 绿：产物无扩展名、回读不到格式 → 按「未知即兼容」处理，不误报黄灯
-assert _rows52["无后缀"]["level"] == "ok" and _rows52["无后缀"]["ok"] is True
-assert _rows52["无后缀"]["format"] == ""
-assert "未能回读" in _rows52["无后缀"]["note"], _rows52["无后缀"]
-# 红：上传直接失败
-assert _rows52["宕机"]["level"] == "fail" and _rows52["宕机"]["ok"] is False
-assert _rows52["宕机"]["format"] == ""
-assert _data52["failures"] == ["宕机: HTTP 500"], _data52["failures"]
-assert len(_data52["warnings"]) == 1 and "转webp: " in _data52["warnings"][0], \
-    _data52["warnings"]
-
-# 每条目只上传一次，且发出去的确实是 PNG 探针字节
-for _u52 in _imagebed52.uploaders:
-    assert _u52.seen == [b"\x89PNG"], f"每条目应只发一次 PNG 探针，实际 {_u52.seen}"
-
-# 汇总额外口径：未启用/未生效条目单独计入 inactive，不得混进「不可用」
-_plugin52.config["image_upload_services"][3]["enabled"] = False  # 「宕机」关掉
-_data52_off = asyncio.run(_wac52.test_image_bed_upload())["data"]
-assert _data52_off["counts"] == {"ok": 2, "warn": 1, "fail": 0, "inactive": 1}, \
-    _data52_off["counts"]
-assert _data52_off["failures"] == [], "未启用条目不得进 failures"
-assert _data52_off["results"][3]["active"] is False
-_plugin52.config["image_upload_services"][3]["enabled"] = True
-
-# 单条目（index）路径必须给出同构的结论：黄灯条目 ok=True 但 level=warn
-async def _fake_json52(default=None):
-    return {"index": 1}
-_wa52mod = __import__(
-    "astrbot_plugin_minecraft_queqiao_next.services.web_api", fromlist=["*"]
-)
-_orig_json52 = _wa52mod.request.json
-_wa52mod.request.json = _fake_json52
-try:
-    _one52 = asyncio.run(_wac52.test_image_bed_upload())["data"]
-finally:
-    _wa52mod.request.json = _orig_json52
-assert _one52["level"] == "warn" and _one52["ok"] is True, _one52
-assert _one52["counts"] == {"ok": 0, "warn": 1, "fail": 0, "inactive": 0}, _one52["counts"]
-assert _one52["results"][0]["name"] == "转webp"
-assert _one52["results"][0]["level"] == "warn"
-
-# (f) 前端三色渲染：状态文案/CSS 类/汇总计数必须齐活
-_dash52 = _pl52.Path(__file__).with_name("pages") / "dashboard"
-_js52 = (_dash52 / "app.js").read_text(encoding="utf-8")
-_css52 = (_dash52 / "style.css").read_text(encoding="utf-8")
-_html52 = (_dash52 / "index.html").read_text(encoding="utf-8")
-assert "_testRowLevel" in _js52, "前端缺少档位归一方法（旧响应 ok 兜底）"
-assert "row-${level}" in _js52, "状态徽章未按档位着色"
-assert "产物受限" in _js52, "状态文案缺少「产物受限」"
-assert "webp 受限" not in _js52, "旧文案「webp 受限」应已改为产物口径"
-assert "ib-item-test-result ${level}" in _js52, "条目结果容器未按档位着色"
-assert "counts.warn" in _js52, "全量测试汇总未统计黄灯"
-assert "ib-test-result warn" in _js52, "全量汇总容器未支持黄灯样式"
-for _c52 in (".ib-test-result.warn", ".ib-item-test-result.warn",
-             ".ib-test-row-status.row-warn"):
-    assert _c52 in _css52, f"CSS 缺少黄灯样式 {_c52}"
-assert "--mc-yellow" in _css52, "黄灯样式必须走主题的 mc-yellow 变量"
-assert "黄=图床把图片转成了 webp" in _html52, \
-    "「🧪 测试上传」按钮提示未说明三色含义"
-
-# (g) README 双向同步：中文权威版写清 webp 限制与三色，英文版跟随
-_readme52 = _pl52.Path(__file__).with_name("README.md").read_text(encoding="utf-8")
-_readme_en52 = _pl52.Path(__file__).with_name("README_en.md").read_text(encoding="utf-8")
-assert "webp" in _readme52.lower(), "README 未说明 ChatImage 不支持 webp"
-assert "绿" in _readme52 and "黄" in _readme52 and "红" in _readme52, \
-    "README 未说明图床检测三色含义"
-assert "只传一张 PNG" in _readme52, "README 未说明检测只发 PNG 探针"
-assert "webp" in _readme_en52.lower() and "yellow" in _readme_en52.lower(), \
-    "README_en 未同步 webp 限制与三色说明"
-
-# (h) 版本号五处同步：metadata / register / 两份 README 徽章 / CHANGELOG 标题
+# 版本号五处同步：metadata / register / 两份 README 徽章 / CHANGELOG 标题
 _ver52 = next(
     line.split(":", 1)[1].strip()
-    for line in _pl52.Path(__file__).with_name("metadata.yaml")
-    .read_text(encoding="utf-8").splitlines()
+    for line in (_root52 / "metadata.yaml").read_text(encoding="utf-8").splitlines()
     if line.startswith("version:")
 )
-assert f'"{_ver52}"' in _pl52.Path(__file__).with_name("main.py").read_text(encoding="utf-8"), \
+assert f'"{_ver52}"' in (_root52 / "main.py").read_text(encoding="utf-8"), \
     f"main.py register() 版本号未与 metadata 同步（{_ver52}）"
 assert f"version-{_ver52}" in _readme52 and f"version-{_ver52}" in _readme_en52, \
     f"README 版本徽章未同步（{_ver52}）"
-_chg52 = _pl52.Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+_chg52 = (_root52 / "CHANGELOG.md").read_text(encoding="utf-8")
 assert f"## {_ver52} (" in _chg52, f"CHANGELOG 缺少 {_ver52} 版本段"
 
-print("OK  探针图真伪(PNG·无 webp 探针) / 魔数嗅探(含 avif·未知) / URL 扩展名兜底 / "
-      "ChatImage 支持清单 / 三档端到端(绿·黄·红·未知不误报) / 每条目只发一次 PNG / "
-      "单条目同构 / 前端三色与 README 同步")
+# 支持平台声明：仅 OneBot v11 与 QQ 官方机器人两种接口对应的适配器
+_meta52 = (_root52 / "metadata.yaml").read_text(encoding="utf-8")
+_platforms52 = []
+_in52 = False
+for _line52 in _meta52.splitlines():
+    if _line52.strip() == "support_platforms:":
+        _in52 = True
+        continue
+    if _in52:
+        if not _line52.startswith("  - "):
+            break
+        _platforms52.append(_line52.split("- ", 1)[1].strip())
+assert set(_platforms52) == {"aiocqhttp", "qq_official", "qq_official_webhook"}, \
+    f"支持平台声明应仅含 OneBot v11 与 QQ 官方机器人适配器，实际 {_platforms52}"
+for _unsupported52 in ("telegram", "discord", "weixin_oc"):
+    assert _unsupported52 not in _platforms52, f"不支持的平台不应声明: {_unsupported52}"
+
+# 插件可视化视图元数据：AstrBot「扩展功能」侧栏标题不得回退成目录名 dashboard
+import json as _json52
+assert "views:" in _meta52 and "name: dashboard" in _meta52, \
+    "metadata.yaml 缺少 dashboard 视图声明（侧栏会显示目录名 dashboard）"
+_view52_titles = []
+for _line52 in _meta52.splitlines():
+    _s52 = _line52.strip()
+    if _s52.startswith("title:") and "鹊桥" in _s52:
+        _view52_titles.append(_s52.split(":", 1)[1].strip())
+assert _view52_titles, "metadata.yaml 的 views 缺少可读 title（不能回退为 dashboard）"
+assert "icon: pages/dashboard/logo.png" in _meta52, "views 缺少 icon 声明"
+for _loc52, _expect_title52 in (("zh-CN", "鹊桥仪表盘"), ("en-US", "Queqiao Dashboard")):
+    _loc_path52 = _root52 / ".astrbot-plugin" / "i18n" / f"{_loc52}.json"
+    assert _loc_path52.is_file(), f"缺少视图 i18n 文案文件: {_loc_path52}"
+    _loc_data52 = _json52.loads(_loc_path52.read_text(encoding="utf-8"))
+    _view_meta52 = (_loc_data52.get("views") or {}).get("dashboard") or {}
+    assert _view_meta52.get("title") == _expect_title52, \
+        f"{_loc52} 的 dashboard 视图标题应为 {_expect_title52}，实际 {_view_meta52.get('title')!r}"
+    assert _view_meta52.get("description"), f"{_loc52} 的 dashboard 视图缺少 description"
+assert (_root52 / "pages" / "dashboard" / "index.html").is_file(), "dashboard 视图入口 index.html 不存在"
+assert (_root52 / "pages" / "dashboard" / "logo.png").is_file(), "views icon 指向的文件不存在"
+
+print("OK  版本号五处同步（metadata / register / 两份 README 徽章 / CHANGELOG 标题）/ 支持平台声明 / 视图元数据与 i18n")
 
 print("\n=== 58. 免打扰（安静时段 + 项目多选框） ===")
 from datetime import datetime as _dt58, timedelta as _td58
@@ -7434,12 +5685,13 @@ assert _parse_tps61(
 assert _parse_tps61("There are 2 of a max of 20 players online: Alice, Bob") is None
 assert _parse_tps61("TPS: 20.0, 30.0, 25.0") is None
 
-# (c) Forge/NeoForge 一律优先主世界单维度短输出（单行，不会触发长回包
-# 截断/串包），完整指令仅作兜底；其它品牌与显式指令不受影响
+# (c) Forge 仍优先主世界单维度短输出（单行，不会触发长回包截断/串包），
+# 完整指令兜底；NeoForge 只认 Overall 汇总行，直接完整 neoforge tps，
+# 不再执行没有 Overall 的单维度子命令
 assert _cands61("forge 1.20.1", "auto")[:2] == [
     "forge tps minecraft:overworld", "forge tps"]
 assert _cands61("NeoForge 21.1.0", "auto")[:2] == [
-    "neoforge tps minecraft:overworld", "forge tps minecraft:overworld"]
+    "neoforge tps", "forge tps"]
 assert _cands61("Paper 1.20.4", "auto") == ["tps", "forge tps", "spark tps"]
 assert _cands61("forge 1.20.1", "spark tps") == ["spark tps"], \
     "显式指令不受短输出策略影响"

@@ -35,7 +35,7 @@ from ..core.platform_compat import (
 
 
 class SessionSender:
-    """向 unified_msg_origin 主动发送文本/图片，并收敛平台差异。"""
+    """向 unified_msg_origin 主动发送文本，并收敛平台差异。"""
 
     def __init__(
         self, context: Context, clock: Callable[[], float] = time.monotonic
@@ -157,22 +157,15 @@ class SessionSender:
 
     # ---- 发送 ----
 
-    def _build_chain(
-        self, content: str, images: list | None
-    ) -> object | None:
-        """构建纯文本优先的消息链；构建失败返回 None。"""
+    def _build_chain(self, content: str) -> object | None:
+        """构建纯文本消息链；构建失败返回 None。"""
+        if not content:
+            return None
         try:
             from astrbot.api.event import MessageChain
             from astrbot.api.message_components import Plain
 
-            components: list = []
-            if content:
-                components.append(Plain(text=content))
-            if images:
-                components.extend(images)
-            if not components:
-                return None
-            chain = MessageChain(chain=components)
+            chain = MessageChain(chain=[Plain(text=content)])
             # QQ 官方 4.30 起主动消息默认 Markdown，游戏聊天必须强制纯文本
             force_plain_text(chain)
             return chain
@@ -184,20 +177,18 @@ class SessionSender:
         self,
         umo: str,
         content: str,
-        images: list | None = None,
         scope: str = "",
     ) -> bool:
-        """向指定会话发送一条消息，返回是否成功交给平台适配器。
+        """向指定会话发送一条文本消息，返回是否成功交给平台适配器。
 
         参数:
             umo: 目标会话的 unified_msg_origin。
-            content: 纯文本内容；可为空（仅发图片）。
-            images: 已构建的图片组件列表。
+            content: 纯文本内容；为空时不发送。
             scope: 日志前缀里的服务器名，便于多服排障。
         """
         text = str(umo or "").strip()
         prefix = f"[{PLUGIN_NAME}]" + (f"[{scope}]" if scope else "")
-        if not text or (not content and not images):
+        if not text or not content:
             return False
 
         remaining = self.blocked_remaining(text)
@@ -217,7 +208,7 @@ class SessionSender:
                 "主动推送可能被平台适配器跳过（请检查平台实例 ID 与适配器状态）"
             )
 
-        chain = self._build_chain(content, images)
+        chain = self._build_chain(content)
         if chain is None:
             return False
 

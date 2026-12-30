@@ -23,7 +23,6 @@ from ..core.constants import (
     DEFAULT_CONNECT_FAIL_NOTIFY_DELAY,
     DEFAULT_CONNECT_FAIL_NOTIFY_FORMAT,
     DEFAULT_CONNECT_NOTIFY_FORMAT,
-    DEFAULT_IMAGE_UPLOAD_TIMEOUT,
     DEFAULT_QUIET_HOURS_ENABLED,
     DEFAULT_QUIET_HOURS_END,
     DEFAULT_QUIET_HOURS_ITEMS,
@@ -44,26 +43,6 @@ from .metrics import MetricsCollector
 
 # 面板可管理的服务器条目字段（conf 中 mc_servers 的子集，其余字段回落 schema 默认值）
 _SERVER_TEMPLATE_KEY = "server"
-
-# 图床条目字段白名单（conf 中 image_upload_services 条目可被面板修改的字段；
-# 与 _conf_schema.json 各模板 items 键集合一致，其余字段回落 schema 默认值）
-_IMAGE_ENTRY_FIELDS = (
-    "enabled",
-    "name",
-    "host",
-    "port",
-    "base_url",
-    "upload_url",
-    "token",
-    "response",
-    "file_field",
-    "headers",
-    "form_fields",
-)
-_IMAGE_TEMPLATE_KEY_BUILTIN = "builtin_http"
-_IMAGE_TEMPLATE_KEY_CUSTOM = "custom"
-# 与 services/image_bed.py 的 VALID_RESPONSE_KINDS 保持同值
-_IMAGE_RESPONSE_KINDS = ("text", "json")
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -168,7 +147,6 @@ if TYPE_CHECKING:
     from ..core.server_manager import ServerManager
     from ..main import MinecraftQueQiaoPlugin
     from .binding import BindingService
-    from .image_bed import ImageBedUploaderGroup
     from .monitor import MonitorCollector
     from .panel_prefs import PanelPrefsStore
     from .terminal_log import TerminalLogStore
@@ -182,7 +160,6 @@ class WebApiController:
         context: Context,
         server_manager: ServerManager,
         binding_service: BindingService,
-        image_bed: ImageBedUploaderGroup,
         metrics: MetricsCollector,
         configs: dict[str, ServerConfig],
         terminal_logs: TerminalLogStore | None = None,
@@ -193,7 +170,6 @@ class WebApiController:
         self.context = context
         self.server_manager = server_manager
         self.binding_service = binding_service
-        self.image_bed = image_bed
         self.metrics = metrics
         self.configs = configs
         self.terminal_logs = terminal_logs
@@ -247,15 +223,6 @@ class WebApiController:
             ("/bindings/delete", self.delete_binding, ["POST"], "删除账号绑定"),
             ("/terminal_logs", self.get_terminal_logs, ["GET"], "获取某台服务器的持久化终端日志"),
             ("/terminal_logs/clear", self.clear_terminal_logs, ["POST"], "清空某台服务器的持久化终端日志"),
-            ("/image_bed/status", self.get_image_bed_status, ["GET"], "获取图床服务状态"),
-            ("/image_bed/test", self.test_image_bed_upload, ["POST"], "用内置探针图跑上传链并按 ChatImage 兼容性分三档"),
-            ("/image_bed/switch", self.switch_image_bed, ["POST"], "保存图床总开关与上传超时（局部生效，不断连接）"),
-            (
-                "/image_bed/templates",
-                self.get_image_bed_templates,
-                ["GET"],
-                "列出图床模板与各模板字段默认值（供面板新建表单预填）",
-            ),
             (
                 "/config/full",
                 self.get_config_full,
@@ -267,36 +234,6 @@ class WebApiController:
                 self.save_config_full,
                 ["POST"],
                 "保存完整插件配置并热重载（dashboard 配置视图保存链路）",
-            ),
-            (
-                "/config/image_bed",
-                self.get_config_image_bed,
-                ["GET"],
-                "列出配置中的图床条目原始数据（含未启用，供面板表单编辑）",
-            ),
-            (
-                "/config/image_bed/create",
-                self.create_config_image_bed,
-                ["POST"],
-                "新建图床条目并局部生效",
-            ),
-            (
-                "/config/image_bed/update",
-                self.update_config_image_bed,
-                ["POST"],
-                "修改图床条目或启用状态并局部生效",
-            ),
-            (
-                "/config/image_bed/delete",
-                self.delete_config_image_bed,
-                ["POST"],
-                "删除图床条目并局部生效",
-            ),
-            (
-                "/config/image_bed/move",
-                self.move_config_image_bed,
-                ["POST"],
-                "调整图床条目尝试顺序并局部生效（上移/下移）",
             ),
             ("/reverse/servers", self.get_reverse_servers, ["GET"], "反向共享 WS 服务端状态"),
             (
@@ -769,272 +706,6 @@ class WebApiController:
         removed = self.binding_service.unbind(umo)
         return json_response({"success": removed, "umo": umo})
 
-    async def get_image_bed_status(self) -> Any:
-        """获取图床服务的运行状态。
-
-        始终保留 `enabled / status_text / service_names / uploaders_count`
-        四个既有字段（向后兼容），在此基础上增补 `timeout`（根级上传超时）、
-        `items`（条目生效态视图，含未生效原因）、`builtin_running`（内置
-        HTTP 服务的真实监听状态）。
-        """
-        master_enabled = _as_bool(
-            self.plugin.config.get("enable_image_upload") if self.plugin is not None else None,
-            False,
-        )
-        return json_response(
-            {
-                "enabled": self.image_bed.enabled,
-                "status_text": self.image_bed.status_text,
-                "service_names": self.image_bed.service_names,
-                "uploaders_count": len(self.image_bed.uploaders),
-                "timeout": self._image_bed_timeout(),
-                "items": self._image_bed_items(master_enabled=master_enabled),
-                "builtin_running": self.image_bed.builtin_status(),
-            }
-        )
-
-    async def get_image_bed_templates(self) -> Any:
-        """返回图床模板清单与各模板的字段默认值（供面板新建表单预填）。
-
-        数据源为 ``_conf_schema.json`` 的 ``image_upload_services.templates``；
-        每模板给出 ``{name, hint, defaults}``，``defaults`` 用
-        ``_schema_default()`` 逐键推导，与 ``_new_image_entry`` 生成的新条目
-        默认值完全一致。面板选模板后即可把这些默认值回填进表单。
-        """
-        templates = (
-            (self._read_schema().get("image_upload_services") or {}).get("templates") or {}
-        )
-        result: dict[str, Any] = {}
-        for key, template in templates.items():
-            if not isinstance(template, dict):
-                continue
-            items = template.get("items")
-            defaults: dict[str, Any] = {}
-            if isinstance(items, dict):
-                for field, spec in items.items():
-                    defaults[field] = _schema_default(spec)
-            result[key] = {
-                "name": str(template.get("name") or key),
-                "hint": str(template.get("hint") or ""),
-                "defaults": defaults,
-            }
-        return json_response(result)
-
-    async def test_image_bed_upload(self) -> Any:
-        """用内置探针图逐条跑上传链，按「通过 / 受限 / 失败」三档给出结论。
-
-        面板「🧪 测试上传」按钮调用。判定分两步：
-
-        1. **PNG 探针**：上传 1×1 PNG，验证上传链是否真的能走通；
-        2. **webp 探针**：再上传 1×1 webp，回读产物格式——ChatImage 只认
-           png / jpg / jpeg / jfif / gif / ico / bmp，产物仍是 webp（或 avif）
-           时图片在游戏里显示不出来，因此判「受限」（黄）而不是「通过」（绿）。
-
-        每条结果给出 ``level``（``ok`` / ``warn`` / ``fail``）、``ok``（上传链
-        是否通过）、``url``、``reason``、``elapsed_ms``、``format``（产物格式）
-        与 ``webp``（webp 探针明细）。请求体可带可选 ``index``：只测该 conf
-        下标条目（未生效条目不耗时，直接给出未生效原因）。
-        """
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-        master_enabled = _as_bool(
-            self.plugin.config.get("enable_image_upload")
-            if self.plugin is not None else None,
-            False,
-        )
-        entries = self._conf_image_entries()
-        index = payload.get("index")
-        if index is not None:
-            try:
-                index = int(index)
-            except (TypeError, ValueError):
-                return error_response("index 需为整数", status_code=400)
-            if index < 0 or index >= len(entries):
-                return error_response(f"index 越界: {index}", status_code=400)
-            if not isinstance(entries[index], dict):
-                return error_response("该条目配置无效", status_code=400)
-            return json_response(
-                self._image_bed_test_response(
-                    [await self._probe_image_entry(entries, index, master_enabled)]
-                )
-            )
-        # 全量：逐条测试（含未生效条目，只报原因不耗时）
-        results: list[dict[str, Any]] = []
-        for i, entry in enumerate(entries):
-            if not isinstance(entry, dict):
-                continue
-            results.append(await self._probe_image_entry(entries, i, master_enabled))
-        return json_response(self._image_bed_test_response(results))
-
-    async def _probe_image_entry(
-        self, entries: list[Any], index: int, master_enabled: bool
-    ) -> dict[str, Any]:
-        """实测单个图床条目，返回一条三档结论（``level`` / ``ok`` / ``url`` / ...）。
-
-        探针固定发 PNG——这正是群图片最常见的入参形态；再回读图床产物嗅探
-        真实格式。图床若把图片重新编码成 webp，产物 ChatImage 显示不出来，
-        判黄灯；产物格式兼容则绿灯。
-        """
-        from .image_bed import (
-            TEST_IMAGE_PNG,
-            format_from_url,
-            is_chatimage_compatible,
-        )
-
-        entry = entries[index]
-        kind = self._image_entry_kind(entry)
-        name = self._image_entry_name(entry, kind)
-        result: dict[str, Any] = {
-            "name": name,
-            "ok": False,
-            "level": "fail",
-            "url": "",
-            "elapsed_ms": 0,
-            "reason": "",
-            "active": True,
-            "format": "",
-            "note": "",
-        }
-        if not self._image_entry_active(entry, kind, master_enabled):
-            result["active"] = False
-            result["reason"] = (
-                self._image_entry_reason(entry, kind, master_enabled) or "未生效"
-            )
-            return result
-        target = self._image_uploader_for_index(entries, index, master_enabled)
-        if target is None:
-            result["reason"] = "运行时实例不存在（服务未启动）"
-            return result
-
-        # 上传只做一次：传不上去直接判失败，传上去再核对产物格式
-        url, reason, elapsed_ms = await self._run_uploader_test(target, TEST_IMAGE_PNG)
-        result["elapsed_ms"] = elapsed_ms
-        if not url:
-            result["reason"] = reason
-            return result
-        result["ok"] = True
-        result["url"] = url
-        fmt, note = await self._inspect_served_image(url)
-        result["format"] = fmt or format_from_url(url)
-        result["note"] = note
-        if is_chatimage_compatible(result["format"]):
-            result["level"] = "ok"
-            return result
-        result["level"] = "warn"
-        suffix = f"（{note}）" if note else ""
-        # 讲清三件事：传进去的是什么、图床输出成了什么、为什么用不了
-        result["reason"] = (
-            f"传入的是 PNG，图床输出为 {result['format']}："
-            f"ChatImage 不支持 {result['format']}，游戏内显示不出来{suffix}"
-        )
-        return result
-
-    async def _inspect_served_image(self, url: str) -> tuple[str, str]:
-        """回读图床产物判断真实格式（独立成方法便于离线自检替换）。"""
-        from .image_bed import inspect_served_image
-
-        return await inspect_served_image(url, self._image_bed_timeout())
-
-    def _image_bed_test_response(self, results: list[dict[str, Any]]) -> dict[str, Any]:
-        """把逐条结论汇总成接口响应：``ok``/``level``/``url`` 外加分类计数。
-
-        未生效条目（总开关关、条目未启用、配置不合法）单独计入 ``inactive``，
-        不算进 ``fail``——它们从来没参与上传，混进「不可用」会让汇总失真。
-        """
-        counts = {"ok": 0, "warn": 0, "fail": 0, "inactive": 0}
-        for row in results:
-            key = "inactive" if row.get("active") is False else row["level"]
-            counts[key] = counts.get(key, 0) + 1
-        if counts["ok"]:
-            level = "ok"
-        elif counts["warn"]:
-            level = "warn"
-        else:
-            level = "fail"
-        return {
-            "ok": level != "fail",
-            "level": level,
-            "url": next((r["url"] for r in results if r["level"] != "fail"), ""),
-            "counts": counts,
-            # 未生效条目只体现在 counts.inactive 与 results[].active，
-            # 不进 failures/warnings（它们不是「测出来的」结论）
-            "failures": [
-                f"{r['name']}: {r['reason']}"
-                for r in results
-                if r["level"] == "fail" and r.get("active") is not False and r["reason"]
-            ],
-            "warnings": [
-                f"{r['name']}: {r['reason']}"
-                for r in results
-                if r["level"] == "warn" and r.get("active") is not False and r["reason"]
-            ],
-            "results": results,
-        }
-
-    def _image_uploader_for_index(
-        self, entries: list[Any], index: int, master_enabled: bool
-    ) -> Any:
-        """把 conf 下标映射到运行时 uploaders 下标并返回对应实例。
-
-        运行时 uploaders 顺序 = conf 中「生效条目」的顺序（跳过未启用/
-        非法条目），因此统计 index 之前生效条目的数量即为 uploaders 下标；
-        越界返回 None。
-        """
-        k = 0
-        for e in entries[:index]:
-            if not isinstance(e, dict):
-                continue
-            if self._image_entry_active(e, self._image_entry_kind(e), master_enabled):
-                k += 1
-        if k >= len(self.image_bed.uploaders):
-            return None
-        return self.image_bed.uploaders[k]
-
-    async def _run_uploader_test(self, uploader: Any, data: bytes) -> tuple[str | None, str, int]:
-        """实测一个 uploader，返回 (url, reason, 耗时毫秒)。"""
-        start = time.monotonic()
-        try:
-            url, reason = await uploader.upload(data)
-        except Exception as exc:  # 防御：个别图床异常不应中断全量测试
-            url, reason = None, str(exc) or "未知异常"
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-        return url, reason, elapsed_ms
-
-    async def switch_image_bed(self) -> Any:
-        """保存根级图床开关与上传超时（局部生效，不重连）。
-
-        请求体：``{"enable_image_upload": bool}`` 与 / 或
-        ``{"image_upload_timeout": int≥1}``；仅显式出现的字段会被修改。
-        """
-        if self.plugin is None:
-            return error_response("插件实例未注入，无法修改配置", status_code=503)
-        payload = await request.json(default={}) or {}
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-
-        new_conf = dict(self.plugin.config)
-        if "enable_image_upload" in payload:
-            new_conf["enable_image_upload"] = _as_bool(payload["enable_image_upload"], False)
-        if "image_upload_timeout" in payload:
-            timeout = _as_int(payload["image_upload_timeout"], -1)
-            if timeout < 1:
-                return error_response("上传超时需为 ≥1 的整数", status_code=400)
-            new_conf["image_upload_timeout"] = timeout
-        if not any(key in payload for key in ("enable_image_upload", "image_upload_timeout")):
-            return error_response("无可识别的图床开关字段", status_code=400)
-
-        try:
-            await self._persist_config(new_conf, reload=False)
-        except Exception as exc:
-            logger.exception(f"[{PLUGIN_NAME}] 更新图床根级配置失败")
-            return error_response(f"更新图床根级配置失败: {exc}", status_code=500)
-        logger.info(
-            f"[{PLUGIN_NAME}] 面板更新图床开关/超时（免重连）: "
-            f"{', '.join(key for key in ('enable_image_upload', 'image_upload_timeout') if key in payload)}"
-        )
-        return await self.get_image_bed_status()
-
     async def get_reverse_servers(self) -> Any:
         """获取反向模式下共享 WS 服务端的监听状态与挂载服务器列表。
 
@@ -1118,26 +789,15 @@ class WebApiController:
             logger.warning(f"[{PLUGIN_NAME}] 配置备份失败（不阻断保存）", exc_info=True)
         await self.plugin.config.save_config_async(new_conf)
 
-    async def _persist_config(
-        self, new_conf: dict[str, Any], *, reload: bool = True
-    ) -> None:
-        """备份 → 落盘 → 生效（默认热重载，可走图床局部生效）。
+    async def _persist_config(self, new_conf: dict[str, Any]) -> None:
+        """备份 → 落盘 → 热重载。
 
         Pages 面板改配置的落盘链路：服务器条目增删改（``/config/server/*``）
         共用，保证行为一致；仅「不影响连接」的开关改动可走 ``_write_config``
         + 就地生效，见 update_config_server。
-        ``reload=False`` 时改走 ``apply_image_bed_config()``：图床条目/开关
-        的保存不触碰 MC 连接，避免全服重连抖动。
         """
         await self._write_config(new_conf)
-        if reload:
-            await self.plugin.reload_config()
-        else:
-            apply = getattr(self.plugin, "apply_image_bed_config", None)
-            if callable(apply):
-                await apply()
-            else:
-                await self.plugin.reload_config()
+        await self.plugin.reload_config()
 
     # ---- 服务器条目管理（面板直接改 conf 里的 mc_servers） ----
 
@@ -1299,8 +959,6 @@ class WebApiController:
             "enable_local_translation": _as_bool(
                 msg.get("enable_local_translation"), False
             ),
-            "forward_image_to_mc": _as_bool(msg.get("forward_image_to_mc"), False),
-            "forward_image_from_mc": _as_bool(msg.get("forward_image_from_mc"), False),
             "auto_forward_prefix": str(msg.get("auto_forward_prefix") or ""),
         }
 
@@ -1513,16 +1171,13 @@ class WebApiController:
                 "forward_join_leave_to_astrbot",
                 "forward_death_to_astrbot",
                 "forward_achievement_to_astrbot",
-                "forward_image_to_mc",
-                "forward_image_from_mc",
                 "auto_forward_prefix",
             ):
                 if key not in message_payload:
                     continue
                 if key in ("enable_local_translation", "forward_chat_to_astrbot",
                            "forward_join_leave_to_astrbot",
-                           "forward_death_to_astrbot", "forward_achievement_to_astrbot",
-                           "forward_image_to_mc", "forward_image_from_mc"):
+                           "forward_death_to_astrbot", "forward_achievement_to_astrbot"):
                     # 布尔键：字符串布尔（表单 / WebUI 可能传字符串）统一转真布尔
                     msg[key] = _as_bool(
                         message_payload[key],
@@ -1535,7 +1190,7 @@ class WebApiController:
             entry["enabled"] = _as_bool(payload.get("enabled"), True)
 
         # 仅改动「不影响连接」的开关（面板「功能设置」的消息转发等项）时走
-        # 落盘 + 就地生效：热重载会断开全部连接、重启监控采集与内置图床，
+        # 落盘 + 就地生效：热重载会断开全部连接、重启监控采集，
         # 代价与收益不匹配。定位键（index / server_name）不计入改动集合；
         # message 子对象展开为其内部转发键参与判定
         soft_keys = tuple(getattr(self.plugin, "SOFT_CONFIG_KEYS", ()))
@@ -1610,379 +1265,6 @@ class WebApiController:
             return error_response(f"删除服务器配置失败: {exc}", status_code=500)
         logger.info(f"[{PLUGIN_NAME}] 面板删除服务器: {removed_name or '#' + str(position)}")
         return self._config_servers_response(saved=True, removed=removed_name)
-
-    # ---- 图床条目管理（面板「图床」视图直接改 conf 里的 image_upload_services） ----
-
-    def _conf_image_entries(self) -> list[Any]:
-        """当前内存配置里的 image_upload_services 原始条目列表（含未启用条目）。"""
-        if self.plugin is None:
-            return []
-        entries = self.plugin.config.get("image_upload_services")
-        if isinstance(entries, dict):  # 防御：误存成单项对象
-            entries = [entries]
-        return entries if isinstance(entries, list) else []
-
-    def _conf_with_image_entries(self, entries: list[Any]) -> dict[str, Any]:
-        """把替换后的图床条目列表合成一份完整配置（只碰 image_upload_services 键）。"""
-        new_conf = dict(self.plugin.config)
-        new_conf["image_upload_services"] = entries
-        return new_conf
-
-    def _new_image_entry(self, template_key: str) -> dict[str, Any]:
-        """按 schema 模板生成一份全新图床条目（默认值全部取自模板）。
-
-        schema 缺失（异常环境）时退化为最小可用结构，保证新建功能不中断。
-        """
-        templates = (
-            (self._read_schema().get("image_upload_services") or {}).get("templates") or {}
-        )
-        template = templates.get(template_key) or templates.get(_IMAGE_TEMPLATE_KEY_CUSTOM)
-        if not isinstance(template, dict):
-            logger.warning(f"[{PLUGIN_NAME}] 未找到图床模板 {template_key!r}，使用最小默认结构")
-            return {
-                "__template_key": _IMAGE_TEMPLATE_KEY_CUSTOM,
-                "enabled": True,
-                "name": "",
-                "upload_url": "",
-                "token": "",
-                "response": "text",
-                "file_field": "file",
-                "headers": "",
-                "form_fields": "",
-            }
-        entry: dict[str, Any] = {
-            "__template_key": (
-                template_key if template_key in templates else _IMAGE_TEMPLATE_KEY_CUSTOM
-            )
-        }
-        items = template.get("items")
-        if isinstance(items, dict):
-            for key, spec in items.items():
-                entry[key] = _schema_default(spec)
-        entry.setdefault("enabled", True)
-        return entry
-
-    def _image_entry_kind(self, entry: Any) -> str:
-        """判定图床条目类型：'builtin'（内置 HTTP 服务）或 'third_party'。
-
-        与 main.py::_is_builtin_entry 同口径：__template_key 缺失时按字段
-        特征兜底（带 base_url 且无 upload_url 视为内置条目）。
-        """
-        if not isinstance(entry, dict):
-            return "third_party"
-        key = str(entry.get("__template_key") or "").strip().lower()
-        if key:
-            return "builtin" if key == _IMAGE_TEMPLATE_KEY_BUILTIN else "third_party"
-        return (
-            "builtin"
-            if bool(str(entry.get("base_url") or "").strip())
-            and not str(entry.get("upload_url") or "").strip()
-            else "third_party"
-        )
-
-    def _image_entry_reason(self, entry: Any, kind: str, master_enabled: bool) -> str:
-        """生成条目未生效原因（与 main.py _setup_image_services 告警口径一致）。
-
-        供面板回答「我配了却没生效，为什么」：总开关关 / 条目未启用 /
-        内置条目 base_url 非法 / 第三方 upload_url 非法。
-        """
-        if not master_enabled:
-            return "总开关未开启"
-        if not _as_bool(entry.get("enabled"), True):
-            return "条目未启用"
-        if kind == "builtin":
-            if not str(entry.get("base_url") or "").strip().startswith(("http://", "https://")):
-                return "base_url 需为 http(s):// 开头（留空则不启动）"
-        else:
-            if not str(entry.get("upload_url") or "").strip().startswith(("http://", "https://")):
-                return "upload_url 需为 http(s):// 开头"
-            response = str(entry.get("response") or "text").strip().lower()
-            if response not in _IMAGE_RESPONSE_KINDS:
-                return "response 需为 text 或 json"
-        return ""
-
-    def _image_entry_active(self, entry: Any, kind: str, master_enabled: bool) -> bool:
-        """条目是否已进入运行时上传链（总开关开 + 启用 + 配置合法）。"""
-        return self._image_entry_reason(entry, kind, master_enabled) == ""
-
-    def _image_entry_name(self, entry: Any, kind: str) -> str:
-        """条目的展示名：配置的 name 优先，空时按类型给可读默认名。"""
-        if not isinstance(entry, dict):
-            return "未命名条目"
-        name = str(entry.get("name") or "").strip()
-        if name:
-            return name
-        if kind == "builtin":
-            base_url = str(entry.get("base_url") or "")
-            try:
-                netloc = base_url.split("://", 1)[1].split("/", 1)[0]
-            except IndexError:
-                netloc = base_url
-            return f"内置图片HTTP服务({netloc or '未配置'})"
-        upload_url = str(entry.get("upload_url") or "")
-        try:
-            netloc = upload_url.split("://", 1)[1].split("/", 1)[0]
-        except IndexError:
-            netloc = upload_url
-        return f"图床({netloc or '未配置'})"
-
-    def _image_entry_detail(self, entry: Any, kind: str) -> str:
-        """条目详情地址：内置条目显示 base_url，第三方显示 upload_url。"""
-        if not isinstance(entry, dict):
-            return ""
-        return str(entry.get("base_url") or "") if kind == "builtin" else str(
-            entry.get("upload_url") or ""
-        )
-
-    def _image_bed_timeout(self) -> int:
-        """根级上传超时（conf 的 image_upload_timeout，缺省回落默认值）。"""
-        if self.plugin is None:
-            return DEFAULT_IMAGE_UPLOAD_TIMEOUT
-        return max(1, _as_int(
-            self.plugin.config.get("image_upload_timeout"), DEFAULT_IMAGE_UPLOAD_TIMEOUT
-        ))
-
-    def _image_bed_items(self, master_enabled: bool) -> list[dict[str, Any]]:
-        """把 conf 里的图床条目整理成面板展示视图（含未生效原因）。
-
-        ``active`` 与 main 层跳过逻辑同口径（真值判定 + 配置合法性）：
-        面板显示的「已生效」必须等于实际会被加载的条目，否则面板会说谎。
-        """
-        items: list[dict[str, Any]] = []
-        for index, entry in enumerate(self._conf_image_entries()):
-            if not isinstance(entry, dict):
-                continue
-            kind = self._image_entry_kind(entry)
-            items.append(
-                {
-                    "index": index,
-                    "template_key": str(entry.get("__template_key") or "").strip()
-                    or (
-                        _IMAGE_TEMPLATE_KEY_BUILTIN
-                        if kind == "builtin"
-                        else _IMAGE_TEMPLATE_KEY_CUSTOM
-                    ),
-                    "name": self._image_entry_name(entry, kind),
-                    "kind": kind,
-                    "enabled": _as_bool(entry.get("enabled"), True),
-                    "active": self._image_entry_active(entry, kind, master_enabled),
-                    "detail": self._image_entry_detail(entry, kind),
-                    "reason": self._image_entry_reason(entry, kind, master_enabled),
-                }
-            )
-        return items
-
-    def _config_image_items(self) -> list[dict[str, Any]]:
-        """conf 里的图床条目原始数据（含未启用，供面板表单编辑回显）。"""
-        items: list[dict[str, Any]] = []
-        for index, entry in enumerate(self._conf_image_entries()):
-            if not isinstance(entry, dict):
-                continue
-            kind = self._image_entry_kind(entry)
-            items.append(
-                {
-                    "index": index,
-                    "template_key": str(entry.get("__template_key") or "").strip()
-                    or (
-                        _IMAGE_TEMPLATE_KEY_BUILTIN
-                        if kind == "builtin"
-                        else _IMAGE_TEMPLATE_KEY_CUSTOM
-                    ),
-                    "entry": entry,
-                }
-            )
-        return items
-
-    def _find_image_entry(self, entries: list[Any], index: Any) -> tuple[int, dict[str, Any]] | None:
-        """按 index 定位图床条目，返回 (下标, 条目)；无效定位返回 None。
-
-        index 为布尔、空串、非数字或越界时一律视为定位失败，由调用方回 400。
-        """
-        if isinstance(index, bool) or index is None:
-            return None
-        try:
-            position = int(str(index).strip())
-        except (TypeError, ValueError):
-            return None
-        if 0 <= position < len(entries) and isinstance(entries[position], dict):
-            return position, entries[position]
-        return None
-
-    def _image_bed_response(self, **extra: Any) -> Any:
-        """统一返回格式：最新条目原始列表 + 当前根级开关/超时。"""
-        payload: dict[str, Any] = {
-            "items": self._config_image_items(),
-            "enable_image_upload": _as_bool(
-                self.plugin.config.get("enable_image_upload") if self.plugin is not None else None,
-                False,
-            ),
-            "image_upload_timeout": self._image_bed_timeout(),
-        }
-        payload.update(extra)
-        return json_response(payload)
-
-    async def get_config_image_bed(self) -> Any:
-        """列出配置里的图床条目原始数据（含未启用条目）。
-
-        与 /image_bed/status 的 items[] 不同：这里返回的是 conf 里的原始
-        条目（带 __template_key），供面板表单编辑回显；status 的 items[]
-        是带生效原因的运行态视图。
-        """
-        return self._image_bed_response()
-
-    async def create_config_image_bed(self) -> Any:
-        """新建图床条目并局部生效（不触碰 MC 连接）。
-
-        请求体：``{"template_key": "builtin_http"|"custom"|"imglink"|...}`` 必填，
-        条目其余字段按 schema 模板默认值补齐；仅显式出现的字段覆盖默认值。
-        """
-        if self.plugin is None:
-            return error_response("插件实例未注入，无法修改配置", status_code=503)
-        payload = await request.json(default={}) or {}
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-
-        template_key = str(payload.get("template_key") or "").strip()
-        templates = (
-            (self._read_schema().get("image_upload_services") or {}).get("templates") or {}
-        )
-        if template_key not in templates:
-            return error_response(f"未知的图床模板: {template_key or '(空)'}", status_code=400)
-
-        entries = copy.deepcopy(self._conf_image_entries())
-        entry = self._new_image_entry(template_key)
-        for key in _IMAGE_ENTRY_FIELDS:
-            if key == "enabled":
-                entry[key] = _as_bool(payload.get(key), True)
-                continue
-            if key in payload:
-                if key in ("port",):
-                    entry[key] = _as_int(payload.get(key), entry.get(key) or 8765)
-                else:
-                    entry[key] = str(payload.get(key) or "")
-        entries.append(entry)
-        try:
-            await self._persist_config(self._conf_with_image_entries(entries), reload=False)
-        except Exception as exc:
-            logger.exception(f"[{PLUGIN_NAME}] 新建图床条目失败")
-            return error_response(f"新建图床条目失败: {exc}", status_code=500)
-        logger.info(f"[{PLUGIN_NAME}] 面板新建图床条目: {template_key}")
-        return self._image_bed_response(saved=True, template_key=template_key)
-
-    async def update_config_image_bed(self) -> Any:
-        """修改图床条目字段 / 启用状态 / 切换模板并局部生效。
-
-        请求体需带 ``index`` 定位条目；其余字段仅「显式出现」才覆盖，避免
-        前端漏传把已有配置清空。``template_key`` 出现且与当前模板不同时，
-        按新模板重建条目默认值后再套用显式字段（换模板）。
-        """
-        if self.plugin is None:
-            return error_response("插件实例未注入，无法修改配置", status_code=503)
-        payload = await request.json(default={}) or {}
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-
-        entries = copy.deepcopy(self._conf_image_entries())
-        found = self._find_image_entry(entries, payload.get("index"))
-        if found is None:
-            return error_response("未找到对应的图床条目（index 无效）", status_code=400)
-        position, entry = found
-
-        new_template_key = str(payload.get("template_key") or "").strip()
-        current_key = str(entry.get("__template_key") or "").strip()
-        if new_template_key and new_template_key != current_key:
-            templates = (
-                (self._read_schema().get("image_upload_services") or {}).get("templates") or {}
-            )
-            if new_template_key not in templates:
-                return error_response(f"未知的图床模板: {new_template_key}", status_code=400)
-            entry = self._new_image_entry(new_template_key)
-            entries[position] = entry
-        for key in _IMAGE_ENTRY_FIELDS:
-            if key == "enabled":
-                if "enabled" in payload:
-                    entry[key] = _as_bool(payload.get("enabled"), True)
-                continue
-            if key in payload:
-                if key in ("port",):
-                    entry[key] = _as_int(payload.get(key), entry.get(key) or 8765)
-                else:
-                    entry[key] = str(payload.get(key) or "")
-        try:
-            await self._persist_config(self._conf_with_image_entries(entries), reload=False)
-        except Exception as exc:
-            logger.exception(f"[{PLUGIN_NAME}] 更新图床条目失败")
-            return error_response(f"更新图床条目失败: {exc}", status_code=500)
-        logger.info(f"[{PLUGIN_NAME}] 面板更新图床条目: #{position}")
-        return self._image_bed_response(saved=True, index=position)
-
-    async def delete_config_image_bed(self) -> Any:
-        """按 index 删除图床条目并局部生效（配置备份已留存）。"""
-        if self.plugin is None:
-            return error_response("插件实例未注入，无法修改配置", status_code=503)
-        payload = await request.json(default={}) or {}
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-
-        entries = copy.deepcopy(self._conf_image_entries())
-        found = self._find_image_entry(entries, payload.get("index"))
-        if found is None:
-            return error_response("未找到对应的图床条目（index 无效）", status_code=400)
-        position, entry = found
-        removed_key = str(entry.get("__template_key") or "").strip() or "条目"
-
-        entries.pop(position)
-        try:
-            await self._persist_config(self._conf_with_image_entries(entries), reload=False)
-        except Exception as exc:
-            logger.exception(f"[{PLUGIN_NAME}] 删除图床条目失败")
-            return error_response(f"删除图床条目失败: {exc}", status_code=500)
-        logger.info(f"[{PLUGIN_NAME}] 面板删除图床条目: #{position} ({removed_key})")
-        return self._image_bed_response(saved=True, removed=removed_key)
-
-    async def move_config_image_bed(self) -> Any:
-        """上移 / 下移图床条目并局部生效，用于调整图床尝试的优先顺序。
-
-        上传按 ``image_upload_services`` 的列表顺序逐个尝试，因此调整列表
-        顺序即调整图床优先级。请求体：``index`` 定位条目，``direction`` 为
-        ``up`` 或 ``down``；已处于首/尾时返回 400（面板同时禁用边界按钮）。
-        """
-        if self.plugin is None:
-            return error_response("插件实例未注入，无法修改配置", status_code=503)
-        payload = await request.json(default={}) or {}
-        if not isinstance(payload, dict):
-            return error_response("请求体需为 JSON 对象", status_code=400)
-
-        direction = str(payload.get("direction") or "").strip().lower()
-        if direction not in ("up", "down"):
-            return error_response("direction 需为 up 或 down", status_code=400)
-
-        entries = copy.deepcopy(self._conf_image_entries())
-        found = self._find_image_entry(entries, payload.get("index"))
-        if found is None:
-            return error_response("未找到对应的图床条目（index 无效）", status_code=400)
-        position, entry = found
-
-        target = position - 1 if direction == "up" else position + 1
-        if target < 0:
-            return error_response("该条目已在列表最前，无法上移", status_code=400)
-        if target >= len(entries):
-            return error_response("该条目已在列表最后，无法下移", status_code=400)
-
-        entries[position], entries[target] = entries[target], entries[position]
-        try:
-            await self._persist_config(self._conf_with_image_entries(entries), reload=False)
-        except Exception as exc:
-            logger.exception(f"[{PLUGIN_NAME}] 调整图床条目顺序失败")
-            return error_response(f"调整图床条目顺序失败: {exc}", status_code=500)
-        name = self._image_entry_name(entry, self._image_entry_kind(entry))
-        logger.info(
-            f"[{PLUGIN_NAME}] 面板调整图床条目顺序: {name} "
-            f"#{position} → #{target}（{'上移' if direction == 'up' else '下移'}）"
-        )
-        return self._image_bed_response(
-            saved=True, index=target, direction=direction, moved=name
-        )
 
     def get_panel_prefs(self) -> Any:
         """获取面板级偏好（互通终端加载天数等，长期存储在后端）。

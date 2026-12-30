@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## v0.11.0 (2026-12-31)
+
+> 彻底移除图床与图片转发功能，支持平台收敛为 OneBot v11 与 QQ 官方机器人，修正 NeoForge TPS 解析与仪表盘视图显示
+
+### 修复
+- **AstrBot「扩展功能」中仪表盘条目显示为目录名 `dashboard`**：为 `pages/dashboard` 补充视图元数据（标题「鹊桥仪表盘」、描述与图标）及中英文 i18n 文案，侧边栏显示可读名称而非目录名
+- **NeoForge TPS 解析只认 `Overall` 汇总行**：`/neoforge tps` 完整输出会逐维度列出大量 TPS 行，此前可能取到某条维度行或单维度子命令的值；现改为只解析末尾 `Overall:` 行（兼容新旧两代格式），缺少 `Overall` 时不再用维度值顶替；NeoForge 自动指令改为直接执行完整 `neoforge tps` 并保持缓存优先，不再先执行没有 `Overall` 的单维度子命令
+
+### 变更
+- **支持平台声明修正为 OneBot v11 / QQ 官方机器人两种接口**：仅支持 `aiocqhttp`（OneBot v11）与 `qq_official` / `qq_official_webhook`（QQ 官方机器人），不再列出未适配的其它平台
+
+### 移除
+- **图床与图片转发功能已彻底移除**：不再提供内置图片 HTTP 服务与第三方图床转存（配置项 `enable_image_upload`、`image_upload_timeout`、`image_upload_services` 与仪表盘「🖼️ 图床」面板同步移除）；图片转发也不再支持——外部会话图片不再转发进游戏，游戏内图片 / 链接也不再下载后发回外部会话（配置项 `forward_image_to_mc`、`chatimage_name`、`forward_image_from_mc` 与仪表盘「转发图片消息」开关同步移除，旧配置中这些字段自动失效）。纯图片消息不再转发，文本消息互通不受影响
+
 ## v0.10.0 (2026-12-05)
 
 > 支持 AstrBot 4.30.0 与 QQ 官方机器人接入

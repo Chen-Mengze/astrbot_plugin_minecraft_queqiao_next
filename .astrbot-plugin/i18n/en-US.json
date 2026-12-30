@@ -1,0 +1,9 @@
+{
+  "views": {
+    "dashboard": {
+      "title": "Queqiao Dashboard",
+      "description": "View Minecraft server status, performance monitoring, bridge terminal and config management",
+      "heading": "Minecraft Queqiao Bridge"
+    }
+  }
+}

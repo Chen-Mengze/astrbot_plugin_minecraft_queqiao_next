@@ -1,0 +1,9 @@
+{
+  "views": {
+    "dashboard": {
+      "title": "鹊桥仪表盘",
+      "description": "查看 Minecraft 服务器状态、性能监控、互通终端与配置管理",
+      "heading": "Minecraft 鹊桥互通"
+    }
+  }
+}

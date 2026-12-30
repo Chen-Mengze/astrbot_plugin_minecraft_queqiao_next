@@ -14,17 +14,17 @@
 
 ## 1. 项目概览
 
-`astrbot_plugin_minecraft_queqiao_next` 是 AstrBot 插件（要求 AstrBot >= 4.30.0，且因 AstrBot 4.30 起强制 Python >= 3.12，本插件同步要求 Python >= 3.12）：通过[鹊桥（QueQiao）](https://github.com/17TheWord/QueQiao) 模组连接 Minecraft 服务器，实现群服消息互通、图片互通与服务器管理。本仓库是上游 `XTsat/astrbot_plugin_minecraft_queqiao` 的独立维护版本，自 2026-11-06 起不再同步上游、独立发布；升级说明与许可证（AGPL-3.0）见 `README.md` 与 `LICENSE`。
+`astrbot_plugin_minecraft_queqiao_next` 是 AstrBot 插件（要求 AstrBot >= 4.30.0，且因 AstrBot 4.30 起强制 Python >= 3.12，本插件同步要求 Python >= 3.12）：通过[鹊桥（QueQiao）](https://github.com/17TheWord/QueQiao) 模组连接 Minecraft 服务器，实现群服消息互通与服务器管理。本仓库是上游 `XTsat/astrbot_plugin_minecraft_queqiao` 的独立维护版本，自 2026-11-06 起不再同步上游、独立发布；升级说明与许可证（AGPL-3.0）见 `README.md` 与 `LICENSE`。
 
 - 配置结构**参照** [astrbot_plugin_minecraft_adapter](https://github.com/railgun19457/astrbot_plugin_minecraft_adapter)
 - 连接方式**替换**为鹊桥 V2 协议（WebSocket + `echo` 请求响应关联）
 - 协议文档：https://github.com/17TheWord/queqiao-docs
 - 核心能力：
   - **消息互通**：游戏 ↔ 外部会话双向转发，回环抑制、富文本剥离；回复 Bot 转发的游戏消息时自动反解玩家名并前置 `@`
-  - **图片互通**：外部图片经 ChatImage / 内置 HTTP / 第三方图床进入游戏；游戏内图片与链接下载后发回外部会话
   - **服务器管理**：多服务器、状态与在线玩家、远程指令、广播；直连 SLP / RCON 兜底
-  - **WebUI 仪表盘**：服务器配置、互通终端、性能监控、图床与面板偏好
-- 最小依赖：AstrBot 运行时 + `websockets`（必需）+ `aio-mc-rcon` / `aiohttp`（惰性，缺失不影响其余功能）
+  - **WebUI 仪表盘**：服务器配置、互通终端、性能监控与面板偏好
+  - **支持平台**：仅 OneBot v11（`aiocqhttp`）与 QQ 官方机器人（`qq_official` / `qq_official_webhook`）两种接口
+- 最小依赖：AstrBot 运行时 + `websockets`（必需）+ `aio-mc-rcon`（惰性，缺失不影响其余功能）
 
 ### 1.1 与 adapter 的关键差异（改动前必须理解）
 
@@ -50,17 +50,17 @@
 | `core/rcon_client.py` | ✅ | 直连 RCON 兜底（惰性 import `aiomcrcon`） |
 | `core/server_manager.py` | ✅ | 多服务器实例与指令执行（鹊桥优先 / RCON 兜底） |
 | `handlers/commands.py` | ✅ | 命令业务逻辑、自定义指令、多服务器选择 |
-| `services/` | ✅ | 绑定、转发、统一发送、图床、渲染、翻译、日志、监控、指标、Web API 等服务 |
+| `services/` | ✅ | 绑定、转发、统一发送、渲染、翻译、日志、监控、指标、Web API 等服务 |
 | `pages/dashboard/` | ✅ | WebUI 仪表盘（原生 HTML/CSS/JS，无框架） |
 | `translations/` | ✅ | 本地翻译数据（死亡/成就/实体，随插件分发） |
 | `_conf_schema.json` | ✅ | WebUI 配置 Schema（**真实扁平结构**） |
-| `metadata.yaml` | ✅ | 插件元数据（name/display_name/version/desc/author/repo/tags/support_platforms/astrbot_version） |
+| `metadata.yaml` | ✅ | 插件元数据（name/display_name/version/desc/author/repo/tags/support_platforms/astrbot_version/views） |
 | `README.md` / `README_en.md` | ✅ | 中文/英文文档（中文为权威源） |
 | `CHANGELOG.md` | ✅ | 变更日志（分组式） |
 | `tests_offline.py` | ✅ | 离线逻辑自检（桩替代 astrbot/websockets） |
 | `LICENSE` | ✅ | 许可证 |
 | `logo.png` | ✅ | 插件图标 |
-| `requirements.txt` | 可选 | 运行时依赖（当前仅 websockets / aio-mc-rcon / aiohttp） |
+| `requirements.txt` | 可选 | 运行时依赖（当前仅 websockets / aio-mc-rcon） |
 
 ---
 
@@ -83,8 +83,6 @@ astrbot_plugin_minecraft_queqiao_next/
 │   ├── binding.py          #   账号↔游戏ID 绑定（原子写）
 │   ├── message_bridge.py   #   双向转发 + 回环抑制 + 富文本剥离
 │   ├── session_sender.py   #   统一发送：纯文本标记、场景预置、错误码冷却
-│   ├── image_host.py       #   内置图片 HTTP 服务（/img/<token>）
-│   ├── image_bed.py        #   图片转存条目（内置 HTTP + 第三方图床统一接口）
 │   ├── renderer.py         #   状态/玩家列表图片渲染（不可用时回退文本）
 │   ├── translator.py       #   本地翻译（翻译键 / 英文 → 中文）
 │   ├── panel_prefs.py      #   面板偏好落盘（panel_prefs.json，替代 localStorage）
@@ -112,7 +110,7 @@ core/constants.py 位于最底层，零内部依赖，不得 import 本插件其
 ```
 
 - `core/`：核心业务层，只做协议、配置模型、连接与服务器实例，不接触 WebUI 与命令展示
-- `services/`：可复用的服务（绑定、转发、图床、渲染、翻译、日志、监控、指标、Web API），可 import `core`，禁止 import `main`
+- `services/`：可复用的服务（绑定、转发、渲染、翻译、日志、监控、指标、Web API），可 import `core`，禁止 import `main`
 - `handlers/`：命令业务逻辑与多服务器选择，可 import `core` / `services`，禁止 import `main`
 - `main.py`：编排层，持有各服务实例、注册命令与事件，不实现具体业务细节
 
@@ -131,15 +129,16 @@ core/constants.py 位于最底层，零内部依赖，不得 import 本插件其
   → 指令事件（PlayerCommandEvent）：放行进互通流程
 
 外部消息（@filter.event_message_type(ALL) → on_message）
-  → 自定义指令匹配 → 已绑定群转发到游戏（图片转 ChatImage 代码）
+  → 自定义指令匹配 → 已绑定群转发到游戏
   → 回环抑制窗口内不重复转发
 ```
 
 ### 2.4 WebUI 页面与后端 API
 
 - 页面：`pages/dashboard/`（`index.html` + `app.js` + `config-view.js` + `style.css`），原生 JS，无构建步骤
+- 视图声明：`metadata.yaml` 的 `views` 条目（`name: dashboard`、`title: 鹊桥仪表盘`、`icon` 指向 `pages/dashboard/logo.png`）与 `.astrbot-plugin/i18n/{zh-CN,en-US}.json` 的 `views.dashboard` 文案；修改后需重载插件，否则「扩展功能」侧栏会回退显示目录名 `dashboard`
 - 后端：`services/web_api.py` 的 `WebApiController.register_routes()` 通过 `context.register_web_api()` 注册路由，提供 JSON 接口与 SSE 实时事件流
-- 依赖注入：`main.py` 构造 `WebApiController` 时传入 server_manager / binding / image_bed / metrics / terminal_logs / monitor / panel_prefs 等实例
+- 依赖注入：`main.py` 构造 `WebApiController` 时传入 server_manager / binding / metrics / terminal_logs / monitor / panel_prefs 等实例
 - 改接口契约时**同时改前端与后端**，并同步 `tests_offline.py` 中对应的路由断言
 
 ---
@@ -147,8 +146,8 @@ core/constants.py 位于最底层，零内部依赖，不得 import 本插件其
 ## 3. 技术栈与依赖
 
 - **Python 3.12+**（AstrBot 4.30.0 起强制要求，本插件最低版本同步为 4.30.0），现代联合类型写法（`dict | None`、`list[dict]`）
-- **AstrBot API**：`astrbot.api.star`（register, Star, Context, StarTools）、`astrbot.api.event`（filter, AstrMessageEvent, MessageChain；4.30 起 `MessageChain.use_markdown` 可强制纯文本）、`astrbot.api`（logger, AstrBotConfig）、`astrbot.api.message_components`（Plain / Image / Reply）、`astrbot.api.web`（Web API 响应）、`astrbot.core.star.filter.command`（GreedyStr）
-- **依赖管理**：`requirements.txt` 声明。`websockets>=12.0` 为鹊桥连接必需；`aio-mc-rcon>=3.2.0`（直连 RCON 兜底）与 `aiohttp>=3.11.18`（内置图片 HTTP 服务）**一律惰性 import**，缺失时相关功能降级，不影响其余功能
+- **AstrBot API**：`astrbot.api.star`（register, Star, Context, StarTools）、`astrbot.api.event`（filter, AstrMessageEvent, MessageChain；4.30 起 `MessageChain.use_markdown` 可强制纯文本）、`astrbot.api`（logger, AstrBotConfig）、`astrbot.api.message_components`（Plain / Reply）、`astrbot.api.web`（Web API 响应）、`astrbot.core.star.filter.command`（GreedyStr）
+- **依赖管理**：`requirements.txt` 声明。`websockets>=12.0` 为鹊桥连接必需；`aio-mc-rcon>=3.2.0`（直连 RCON 兜底）**一律惰性 import**，缺失时相关功能降级，不影响其余功能
 - **禁止引入**：不引入与原功能无关的依赖；非必要不新增 `requirements.txt` 声明
 
 ### 3.1 鹊桥版本门槛（写进文档时必须如实标注）
@@ -279,7 +278,7 @@ class MinecraftQueQiaoPlugin(Star):
 | `MessageChain.use_markdown(False)` | `MessageChain` 实例方法 | 4.30 起；强制纯文本，其它平台忽略 |
 | `Star` / `StarTools` / `register` | `astrbot.api.star` | |
 | `GreedyStr` | `astrbot.core.star.filter.command` | |
-| `Plain` / `Image` / `Reply` | `astrbot.api.message_components` | |
+| `Plain` / `Reply` | `astrbot.api.message_components` | |
 | `error_response` / `json_response` / `stream_response` | `astrbot.api.web` | Web API 响应工具 |
 
 > 已知踩坑：曾写成 `from astrbot.api import Context`，导致
@@ -298,10 +297,10 @@ class MinecraftQueQiaoPlugin(Star):
 ### 5.1 配置 Schema（_conf_schema.json）
 
 - 本项目 Schema 是**真实扁平结构**（不是模板示意里的 `schemaVersion/fields`）
-- 顶层键：`enabled`（总开关）、`mc_servers`（`template_list` 服务器条目）、`enable_image_upload`（图床总开关）、`image_upload_timeout`、`image_upload_services`（图床条目列表）
+- 顶层键：`enabled`（总开关）、`mc_servers`（`template_list` 服务器条目）
 - 新增配置项 → **先在 `_conf_schema.json` 补 schema**（type/hint/default/options），再在代码中实现读写；`hint` 用中文，作为文档里的「中文名」
 - 多服务器配置一律落在 `mc_servers` 条目内，不要新增平级「服务器名」字段
-- 配置项在文档（README 配置表、CHANGELOG）中引用时，**中文名在前、英文 key 在后**：统一写成「中文名（`key`）」形式，例如「超时时间（`image_upload_timeout`）」；中文名取自 `_conf_schema.json` 的 `hint` 字段，`key` 用反引号包裹
+- 配置项在文档（README 配置表、CHANGELOG）中引用时，**中文名在前、英文 key 在后**：统一写成「中文名（`key`）」形式，例如「断开静默期（`connect_fail_notify_delay`）」；中文名取自 `_conf_schema.json` 的 `hint` 字段，`key` 用反引号包裹
 
 ### 5.2 新增配置项流程
 
@@ -401,9 +400,8 @@ async def cmd_sub(
 ### 6.3 事件监听与消息转发
 
 - 外部消息统一由 `@filter.event_message_type(filter.EventMessageType.ALL)` 的 `on_message` 处理：
-  - **不要用 `is_at_or_wake_command` 短路**：QQ 回复/转发 Bot 消息时客户端会自动附带 @Bot，若在此 return，这类回复永远无法转发到游戏；空消息（无文本无图片）由方法内统一过滤
+  - **不要用 `is_at_or_wake_command` 短路**：QQ 回复/转发 Bot 消息时客户端会自动附带 @Bot，若在此 return，这类回复永远无法转发到游戏；空消息（无文本）由方法内统一过滤
   - 先匹配自定义指令；未命中则转发到该会话绑定的 `target_sessions`
-  - 图片随消息一起转发：外部图片转 ChatImage 代码（需玩家安装 [ChatImage](https://github.com/kitUIN/ChatImage) 模组），无公开 URL 的图片走内置 HTTP / 图床条目
   - 发送者显示统一走 `platform_compat.display_sender`：QQ 官方 ID 为 openid，昵称为空时显示 `用户<前6位>`，避免长串 ID 刷进游戏聊天
 - 回复 Bot 转发的游戏消息时，转发进游戏的内容自动反解原玩家名并前置 `@`：
   - 按 `forward_chat_format` 正向反解（默认 `[{display_name}]{player}: {message}`），优先匹配服务器 `display_name`
@@ -499,9 +497,9 @@ async def cmd_sub(
 
 ### 6.8 平台适配与 QQ 官方机器人（改动发送层前必读）
 
-AstrBot 4.30.0 起，插件最低支持版本与平台行为都与旧版不同。**生产发送链路必须经过 `services/session_sender.py`，业务代码不得直接调用 `context.send_message`**（`MessageBridge._send` 保留一条仅供离线测试/独立复用的兜底分支，不参与生产路径）。
+AstrBot 4.30.0 起，插件最低支持版本与平台行为都与旧版不同。**生产发送链路必须经过 `services/session_sender.py`，业务代码不得直接调用 `context.send_message`**（`MessageBridge._send` 保留一条仅供离线测试/独立复用的兜底分支，不参与生产路径）。支持平台仅限 OneBot v11（`aiocqhttp`）与 QQ 官方机器人（`qq_official` / `qq_official_webhook`）两种接口，不要再对外宣称支持其它平台。
 
-- **统一入口**：`SessionSender.send(umo, content, images, scope)` 负责构建消息链、失败隔离与日志；`main._send_text_to_sessions` 与 `MessageBridge._send` 都委托给它
+- **统一入口**：`SessionSender.send(umo, content, scope)` 负责构建消息链、失败隔离与日志；`main._send_text_to_sessions` 与 `MessageBridge._send` 都委托给它
 - **纯文本强制**：QQ 官方主动消息默认按 Markdown 发送（4.30 移除了平台侧 `use_markdown` 开关）。游戏聊天必须调用 `MessageChain.use_markdown(False)`；统一由 `platform_compat.force_plain_text` 处理，其它平台会忽略该标记
 - **群场景补登记**：QQ 官方适配器只有在收到过群消息后才把 `scene` 记为 `group`；插件重启后缓存为空，MC → QQ 群主动推送会被适配器**静默跳过**。`SessionSender` 在发送前调用适配器的 `remember_session_scene` 补登记（`platform_compat.seed_scene`），启动时对全部 `target_sessions` 预置一次
   - 场景推断：`GroupMessage` + openid（非纯数字）= `group`；纯数字 = 频道 `channel`；`FriendMessage` = `friend`
@@ -511,7 +509,7 @@ AstrBot 4.30.0 起，插件最低支持版本与平台行为都与旧版不同�
   - 主动消息额度参考：群聊约 20 条/分钟、1000 条/天；超出返回 `40034100`
 - **发送者显示**：QQ 官方 `sender.user_id` 是 openid，昵称为空时用 `用户<前6位>`；不要把它当 QQ 号，绑定关系也以 openid 为键
 - **目标会话配置**：QQ 官方 UMO 形如 `qq_official:GroupMessage:<group_openid>`（第一段是平台实例 ID，不一定是 `qq_official`），必须用 `/mc sid` 获取，不能填 QQ 号或普通群号
-- **消息能力差异**：QQ 官方群聊只接收 @机器人 的消息，除非群主开启「接收全部消息」；主动推送需群主开启「机器人主动在群聊内发言」；图片走平台上传（AstrBot 自动处理 base64），不支持合并转发 `Node`
+- **消息能力差异**：QQ 官方群聊只接收 @机器人 的消息，除非群主开启「接收全部消息」；主动推送需群主开启「机器人主动在群聊内发言」；不支持合并转发 `Node`
 - **引用回复降级**：QQ 官方适配器不回传被引用消息的文本，`_extract_reply_mention` 会返回 None；回复照常转发但不加 `@原玩家名`，这是平台能力限制，不要试图从 openid 反推
 - **离线测试**：`tests_offline.py` 第 62 节覆盖平台判定、UMO 解析、场景推断、纯文本标记、错误码冷却与统一发送；修改发送层必须保持全绿
 
@@ -578,7 +576,7 @@ CHANGELOG 的读者是**插件使用者**（服务器管理员、群成员），
 
 ```markdown
 ### 新增
-- ✅ 转发图片到游戏内（`forward_image_to_mc`）：开启后图片以地图画形式发送
+- ✅ 支持回复 Bot 转发的游戏消息并自动 `@原玩家名`
 - ❌ 新增 `_rebuild_media_component` 并重构消息构造链路，改用 dataclass 缓存节点
 
 ### 修复
@@ -617,8 +615,8 @@ README 的读者是**插件使用者**（服务器管理员、群成员），不
 正反例：
 
 ```markdown
-- ✅ 支持把图片以地图画形式转发到游戏内（需在配置中开启）
-- ❌ 图片经 `_rebuild_media_component` 转为 dataclass 节点，再由 worker 渲染为地图画
+- ✅ 支持把游戏消息转发到指定群，多台服务器可通过显示名称区分来源
+- ❌ 转发前经 `_format_chat` 渲染并写入 `_recently_forwarded` 以抑制回声
 ```
 
 #### 7.2.2 头部表头格式
@@ -630,9 +628,9 @@ README 的读者是**插件使用者**（服务器管理员、群成员），不
 ```html
 <div align="center">
 <h1>Minecraft 鹊桥互通</h1>
-<p><strong>通过鹊桥模组连接 Minecraft 服务器，实现消息互通、图片互通与服务器管理</strong></p>
+<p><strong>通过鹊桥模组连接 Minecraft 服务器，实现消息互通与服务器管理</strong></p>
 <p><img alt="version" src="https://img.shields.io/badge/version-vX.Y.Z-blue"></p>
-<p><sub>Minecraft &nbsp;&nbsp; 我的世界 &nbsp;&nbsp; 鹊桥 &nbsp;&nbsp; 消息互联 &nbsp;&nbsp; 图片互通 &nbsp;&nbsp; 群服互通</sub></p>
+<p><sub>Minecraft &nbsp;&nbsp; 我的世界 &nbsp;&nbsp; 鹊桥 &nbsp;&nbsp; 消息互联 &nbsp;&nbsp; 群服互通</sub></p>
 <p><strong>中文</strong> &nbsp;/&nbsp; <a href="README_en.md">English</a></p>
 </div>
 ```
@@ -642,9 +640,9 @@ README 的读者是**插件使用者**（服务器管理员、群成员），不
 ```html
 <div align="center">
 <h1>Minecraft Queqiao</h1>
-<p><strong>Connect Minecraft servers to AstrBot via the QueQiao mod for message and image bridging and server management</strong></p>
+<p><strong>Connect Minecraft servers to AstrBot via the QueQiao mod for message bridging and server management</strong></p>
 <p><img alt="version" src="https://img.shields.io/badge/version-vX.Y.Z-blue"></p>
-<p><sub>Minecraft &nbsp;&nbsp; QueQiao &nbsp;&nbsp; Message Bridge &nbsp;&nbsp; Image Bridge &nbsp;&nbsp; Group Bridge</sub></p>
+<p><sub>Minecraft &nbsp;&nbsp; QueQiao &nbsp;&nbsp; Message Bridge &nbsp;&nbsp; Group Bridge</sub></p>
 <p><a href="README.md">中文</a> &nbsp;/&nbsp; <strong>English</strong></p>
 </div>
 ```
@@ -748,7 +746,7 @@ README 正文严格按以下 4 大板块组织，但不强制使用 `##` 标题�
 
 ### 8.3 测试与验证
 
-- 改动纯逻辑后运行 `python3 tests_offline.py`（离线断言覆盖配置解析、事件模型、转发/回声抑制、自定义指令、绑定持久化、消息前缀匹配语义、端到端事件流、main 导入、AstrBot 导入路径校验、显示名称与格式默认值、conf 模板↔代码默认值一致性守卫、API 超时语义「未知 ≠ 失败，禁止重发」、图床与内置图片 HTTP、SLP ping 与监控采样、面板偏好与终端日志、本地翻译、回复游戏消息反解玩家名、插件更名后的旧数据目录迁移、QQ 官方平台兼容与统一发送）
+- 改动纯逻辑后运行 `python3 tests_offline.py`（离线断言覆盖配置解析、事件模型、转发/回声抑制、自定义指令、绑定持久化、消息前缀匹配语义、端到端事件流、main 导入、AstrBot 导入路径校验、显示名称与格式默认值、conf 模板↔代码默认值一致性守卫、API 超时语义「未知 ≠ 失败，禁止重发」、SLP ping 与监控采样、面板偏好与终端日志、本地翻译、回复游戏消息反解玩家名、插件更名后的旧数据目录迁移、QQ 官方平台兼容与统一发送）
 - 语法自检：`python3 -m py_compile main.py core/*.py services/*.py handlers/*.py` 无语法错误（本项目是包结构，`import main` 相对导入不可用）
 - 格式检查：`python -m ruff format .`（如果项目历史有 ruff 提交）
 - 命令有新增/删除时：同步更新 `README.md` 命令表与本文件 6.2 节
@@ -781,8 +779,7 @@ README 正文严格按以下 4 大板块组织，但不强制使用 `##` 标题�
 - 终端日志按天分片（`terminal_logs/YYYY-MM-DD.json`），默认保留 30 天；旧版单文件启动时迁移并备份 `.bak`；仅仪表盘「清屏」删除对应服务器记录
 - `metrics.py` 是运行期统计（重启清零），`terminal_log.py` 才负责跨会话持久化——两者不要混用
 - 面板偏好（`panel_prefs.json`）是权威源；`terminal_days` 已迁为每服独立配置，前端不再写入面板偏好
-- 图床两类条目共用 `upload(data) -> (url, 失败原因)`：`builtin_http` 需玩家客户端可达 `base_url`；第三方图床需 AstrBot 能出网
 - `host_mem.py`：同机部署（MemTotal 匹配 ±5%）用 `/proc/meminfo` 的 MemAvailable 修正鹊桥口径；跨机部署物理内存字段清零，只保留 JVM 堆内存
 - `slp_ping.py`：直连服务器做状态协议握手测 RTT，与玩家客户端口径一致，不经鹊桥
-- `monitor.py`：TPS 数据源默认 `auto`，按 SLP 识别服务端品牌选择 `tps` / `spark tps` / `forge tps`；延迟走 SLP 直连
+- `monitor.py`：TPS 数据源默认 `auto`，按 SLP 识别服务端品牌选择 `tps` / `spark tps` / `forge tps` / `neoforge tps`；NeoForge 完整输出只解析 `Overall` 汇总行（忽略维度行，缺少 `Overall` 视为不可用）；延迟走 SLP 直连
 - 回环抑制：外部 → MC 转发的内容在抑制窗口内从 MC 回传时不再转发，避免回声刷屏

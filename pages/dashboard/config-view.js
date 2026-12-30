@@ -6,7 +6,7 @@
  * 面板显隐由 app.js 的视图切换（activateServerTab）控制；按钮三态循环：
  *   ① 非配置视图点击 → 进入配置表单视图（监听 queqiao:config-view-open 触发
  *      加载，detail.view 为进入前的视图，表单只渲染该视图对应部分：
- *      图床→图床配置、服务器→该服务器条目、全局→基本设置）；
+ *      服务器→该服务器条目、全局→基本设置）；
  *   ② 表单态再点同一按钮 → 切全部 JSON（监听 queqiao:config-toggle-json，
  *      由 app.js 派发，此处执行 switchMode(true)）；
  *   ③ JSON 态再点 → 派发 queqiao:config-view-return，app.js 回到进入前的视图。
@@ -22,7 +22,7 @@ const state = {
   conf: {},
   schema: {},
   activeServers: [],
-  currentView: 'all', // 进入配置前的视图：'all' | 'image_bed' | 服务器 server_name
+  currentView: 'all', // 进入配置前的视图：'all' | 服务器 server_name
   dirty: false,
   jsonMode: false,
   jsonTouched: false,
@@ -426,21 +426,6 @@ function buildViewForm() {
     return sec;
   };
 
-  // 图床视图：只渲染图床配置（开关 + 超时 + 服务列表）
-  if (view === 'image_bed') {
-    const sec = sectionTitle('图床配置');
-    sec.id = 'sec-image';
-    const imgKeys = ['enable_image_upload', 'image_upload_timeout'].filter((k) => schema[k]);
-    if (imgKeys.length) {
-      buildObjectFields(sec, Object.fromEntries(imgKeys.map((k) => [k, schema[k]])), conf, () => setDirty(true));
-    }
-    if (schema.image_upload_services) {
-      sec.appendChild(buildTemplateList(schema.image_upload_services, conf.image_upload_services, () => setDirty(true), 'sec-image'));
-    }
-    form.appendChild(sec);
-    return;
-  }
-
   // 服务器视图：只渲染该服务器条目（server_name 位于条目的 server 子对象）
   if (view !== 'all' && schema.mc_servers) {
     const servers = Array.isArray(conf.mc_servers) ? conf.mc_servers : [];
@@ -473,7 +458,7 @@ function buildViewForm() {
 
   // 全局视图（默认 / 其它）：基本设置 = 非列表类顶层字段
   const rootKeys = Object.keys(schema).filter(
-    (k) => !['mc_servers', 'image_upload_services'].includes(k)
+    (k) => !['mc_servers'].includes(k)
   );
   if (rootKeys.length) {
     const sec = sectionTitle('基本设置');
@@ -532,7 +517,6 @@ async function load() {
     state.activeServers = data.active_servers || [];
     // 保证列表字段存在
     if (!Array.isArray(state.conf.mc_servers)) state.conf.mc_servers = [];
-    if (!Array.isArray(state.conf.image_upload_services)) state.conf.image_upload_services = [];
     updateSubtitle();
     buildViewForm();
     el('cfg-loading').classList.add('hidden');
@@ -587,7 +571,7 @@ async function save() {
 
 /* ---------- 视图联动（面板显隐由 app.js 标签切换控制） ---------- */
 // dashboard（app.js）切到「⚙ 配置管理」视图时派发 queqiao:config-view-open，
-// detail.view 为进入前的视图（'all' | 'image_bed' | 服务器 server_name）；
+// detail.view 为进入前的视图（'all' | 服务器 server_name）；
 // 本模块据此只渲染对应部分的表单，同时重新拉取配置
 // （首次与每次打开都拉，配置可能被其它入口改动）
 function onConfigViewOpen(e) {

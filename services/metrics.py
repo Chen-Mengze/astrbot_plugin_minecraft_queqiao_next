@@ -67,8 +67,6 @@ class MetricsCollector:
             "failed": 0,
         }
 
-        self.images_relayed_total = 0
-
         # 按服务器维度的事件计数，供仪表盘「单服务器标签页」展示各自互通事件数。
         # _events_by_server 只统计 events_by_type 内的事件（chat/join/relay 等，
         # 与全局口径一致，不含 echo 等辅助事件），_relay_to_mc_by_server 单独
@@ -140,9 +138,6 @@ class MetricsCollector:
         else:
             self.cmd_executed_by_channel["failed"] += 1
 
-    def record_image_relayed(self, count: int = 1) -> None:
-        self.images_relayed_total += count
-
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
         """创建一个新的 SSE 订阅队列。"""
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=100)
@@ -204,6 +199,5 @@ class MetricsCollector:
             "relayed_to_mc_total": self.relayed_to_mc_total,
             "echo_suppressed_total": self.echo_suppressed_total,
             "cmd_executed_by_channel": dict(self.cmd_executed_by_channel),
-            "images_relayed_total": self.images_relayed_total,
             "active_sse_subscribers": len(self._subscribers),
         }

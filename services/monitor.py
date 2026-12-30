@@ -61,6 +61,7 @@ from .tps import (
     brand_from_tps_command,
     is_long_tps_command,
     parse_tps,
+    provider_for_brand,
     tps_command_candidates,
 )
 
@@ -925,7 +926,17 @@ class MonitorCollector:
         cached = self._tps_commands.get(name)
         if cached and cached in candidates:
             candidates.remove(cached)
-            if is_long_tps_command(cached):
+            # 仅当该品牌存在更短的候选指令时才把长指令缓存降级到后面
+            # （如 Forge 优先单维度短输出）；NeoForge 只有完整指令才会输出
+            # Overall 汇总行，缓存必须保持在首位，避免每轮先执行无效指令
+            provider = provider_for_brand(
+                brand_from_text(self._server_types.get(name) or "")
+            )
+            brand_commands = provider.commands if provider is not None else ()
+            has_short_brand_command = any(
+                not is_long_tps_command(command) for command in brand_commands
+            )
+            if is_long_tps_command(cached) and has_short_brand_command:
                 candidates.append(cached)
             else:
                 candidates.insert(0, cached)
